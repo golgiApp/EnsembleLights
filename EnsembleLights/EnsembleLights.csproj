@@ -1,0 +1,15 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.5.5.0</Version>
+    <!-- Manifest fields read by DalamudPackager: https://dalamud.dev/plugin-development/plugin-metadata -->
+    <Name>Ensemble Lights</Name>
+    <Author>Seventh Umbral Orchestra</Author>
+    <Punchline>A concert light show for in-game bard performances.</Punchline>
+    <Description>Stand near any band playing in-game instruments and a light show appears around them, timed to the notes you hear. Nothing to set up. It only reads the bard notes your game already plays; it sends nothing and changes nothing. Bands using MidiBard can open /elights for full controls.</Description>
+    <RepoUrl>https://github.com/golgiApp/EnsembleLights</RepoUrl>
+    <Tags>music;bard;performance;lights;concert</Tags>
+    <!-- The source is written without implicit usings or nullable annotations. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>

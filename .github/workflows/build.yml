@@ -1,0 +1,27 @@
+# Builds every push and pull request the same way goatcorp/SamplePlugin does.
+name: Build
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Download Dalamud
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
+          Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+      - name: Build
+        run: dotnet build --configuration Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EnsembleLights
+          path: .\EnsembleLights\bin\x64\Release\EnsembleLights\*
+          retention-days: 7
