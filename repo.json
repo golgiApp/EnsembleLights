@@ -5,8 +5,8 @@
     "InternalName": "EnsembleLights",
     "AssemblyVersion": "0.5.5.0",
     "DalamudApiLevel": 15,
-    "Punchline": "A concert light show for in-game bard performances.",
-    "Description": "Stand near any band playing in-game instruments and a light show appears around them, timed to the notes you hear. Nothing to set up. It only reads the bard notes your game already plays; it sends nothing and changes nothing. Bands using MidiBard can open /elights for full controls.",
+    "Punchline": "Concert lighting for bard performances.",
+    "Description": "Concert lighting for in-game bard performances. Moving trusses, beams and washes follow the notes of nearby performers. Bands using MidiBard 2 can control looks, shapes and track assignments with /elights.",
     "Tags": [
       "music",
       "bard",

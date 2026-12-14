@@ -13,7 +13,7 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
 ## New in 0.5.5: audience mode
-Stand near any band and the light show appears around them. There is nothing to set up or open. It follows the notes your game is already playing.
+When a band plays near you, the rig appears around the performers and follows the notes your game receives from them.
 
 **What it touches:** it reads the bard notes your game receives for the music you hear. It reads them after the game has used them, and it never changes, blocks or sends anything. No other data is read and nothing leaves your PC. To turn it off, use **Setup** in `/elights`.
 
