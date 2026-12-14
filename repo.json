@@ -1,0 +1,26 @@
+[
+  {
+    "Author": "Seventh Umbral Orchestra",
+    "Name": "Ensemble Lights",
+    "InternalName": "EnsembleLights",
+    "AssemblyVersion": "0.5.5.0",
+    "DalamudApiLevel": 15,
+    "Punchline": "A concert light show for in-game bard performances.",
+    "Description": "Stand near any band playing in-game instruments and a light show appears around them, timed to the notes you hear. Nothing to set up. It only reads the bard notes your game already plays; it sends nothing and changes nothing. Bands using MidiBard can open /elights for full controls.",
+    "Tags": [
+      "music",
+      "bard",
+      "performance",
+      "lights",
+      "concert"
+    ],
+    "RepoUrl": "https://github.com/golgiApp/EnsembleLights",
+    "ApplicableVersion": "any",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.5/latest.zip",
+    "DownloadLinkTesting": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.5/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.5/latest.zip",
+    "LastUpdate": "1797239177"
+  }
+]
