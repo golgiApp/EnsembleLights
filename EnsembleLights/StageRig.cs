@@ -24,6 +24,8 @@ namespace EnsembleLights {
         public float Brightness = 1.3f, Reach = 1.25f;
         // Truss rows in use, from the lowest up.
         public int Rows = Design.Rows;
+        // Metres added to the height of everything that hangs.
+        public float Height;
         public bool Trusses = true, HideUnlit, Calm;
     }
 
@@ -54,7 +56,8 @@ namespace EnsembleLights {
         private readonly float[] barTilt = new float[Design.Sticks], barPan = new float[Design.Sticks];
         public readonly Vector3[] LiveColor = new Vector3[Design.FixtureCount];
         public readonly float[] LiveLevel = new float[Design.FixtureCount];
-        private float phase, spin;
+        private float phase, spin, lift;
+        private bool lifted;
         public float MotionFan { get; private set; }
         private Cue cue;
 
@@ -224,7 +227,7 @@ namespace EnsembleLights {
             float x = StickX(g), th = StickRoll[g];
             var along = new Vector3((float)Math.Cos(th), (float)Math.Sin(th), 0);
             return new Stick { Row = row, Index = g, Along = along, Normal = new Vector3(-along.Y, along.X, 0),
-                Center = new Vector3(x, RowHeight[row] + StickRise[g], RowDepth[row]) };
+                Center = new Vector3(x, RowHeight[row] + StickRise[g] + lift, RowDepth[row]) };
         }
 
         private static float Toward(float value, float target, float maxStep) {
@@ -284,6 +287,9 @@ namespace EnsembleLights {
             this.cue = cue;
             Faces = 0;
             seconds = Math.Min(.1f, Math.Max(0, seconds));
+            // The hoists take a moment to reach a new height.
+            lift = lifted ? Toward(lift, cue.Height, (cue.Calm ? 1f : 4f) * seconds) : cue.Height; lifted = true;
+            float mother = MotherHeight + lift;
             bool live = clock >= 0;
             var look = cue.Look;
             if (!cue.MotionPaused) {
@@ -374,13 +380,13 @@ namespace EnsembleLights {
             // 2. Hardware, back to front: mother grid and hoists, then each row of sticks with its fixtures, then the deck.
             for (int row = rows - 1; row >= 0; row--) {
                 float z = RowDepth[row], shade = .8f + .1f * (2 - row);
-                if (cue.Trusses) Truss(new Vector3(-7f, MotherHeight, z), new Vector3(7f, MotherHeight, z), Up * .2f, Front * .2f, 14, shade * .85f);
+                if (cue.Trusses) Truss(new Vector3(-7f, mother, z), new Vector3(7f, mother, z), Up * .2f, Front * .2f, 14, shade * .85f);
                 for (int s = 0; s < Design.SticksPerRow; s++) {
                     var st = sticks[row * Design.SticksPerRow + s];
                     for (int e = -1; e <= 1 && cue.Trusses; e += 2) {
                         var end = st.Center + st.Along * (e * 1.2f);
-                        Line(end + st.Normal * .15f, new Vector3(end.X, MotherHeight - .3f, z), Color(new Vector3(.25f, .26f, .28f), 1), .016f);
-                        Box(new Vector3(end.X, MotherHeight - .3f, z), Right * .12f, Up * .1f, Front * .12f, Body * 1.3f);
+                        Line(end + st.Normal * .15f, new Vector3(end.X, mother - .3f, z), Color(new Vector3(.25f, .26f, .28f), 1), .016f);
+                        Box(new Vector3(end.X, mother - .3f, z), Right * .12f, Up * .1f, Front * .12f, Body * 1.3f);
                     }
                     if (cue.Trusses) Truss(st.Center - st.Along * StickHalf, st.Center + st.Along * StickHalf, st.Normal * .15f, Front * .15f, 6, shade);
                     for (int h = 0; h < Design.HeadsPerStick; h++) {

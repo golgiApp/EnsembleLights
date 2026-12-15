@@ -361,7 +361,7 @@ namespace EnsembleLights {
             cue.BarMode = p.AutoBars ? show.AutoBarMode : (BarMode)p.BarMode;
             cue.MotionPaused = motionPaused && !watching; cue.VerticalWave = p.VerticalWave;
             cue.TrussSpeed = Math.Max(.1f, Math.Min(4, p.TrussSpeed));
-            cue.Rows = options.Rows; cue.Trusses = options.Trusses; cue.HideUnlit = options.HideUnlit;
+            cue.Rows = options.Rows; cue.Height = options.Height; cue.Trusses = options.Trusses; cue.HideUnlit = options.HideUnlit;
             cue.Disabled = p.Disabled; cue.Brightness = watching ? options.Brightness : p.Brightness; cue.Reach = p.Reach;
             cue.Calm = preferences.CalmMode;
             if(cue.Calm){

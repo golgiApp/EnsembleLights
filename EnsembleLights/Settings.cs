@@ -5,6 +5,8 @@ namespace EnsembleLights {
     // How much of the rig to draw, and how.
     internal sealed class ViewOptions {
         public float Size = 1, Brightness = 1.3f;
+        // Metres added to the height of everything that hangs.
+        public float Height;
         public int Rows = 3;
         public bool Trusses = true, HideUnlit;
     }
