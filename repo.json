@@ -3,7 +3,7 @@
     "Author": "Seventh Umbral Orchestra",
     "Name": "Ensemble Lights",
     "InternalName": "EnsembleLights",
-    "AssemblyVersion": "0.5.13.0",
+    "AssemblyVersion": "0.5.14.0",
     "DalamudApiLevel": 15,
     "Punchline": "Concert lighting for bard performances.",
     "Description": "Concert lighting for in-game bard performances. Moving trusses, beams and washes follow the notes of nearby performers. Bands using MidiBard 2 can control looks, shapes and track assignments with /elights. Contains flashing lights; a calm mode is available.",
@@ -18,9 +18,9 @@
     "ApplicableVersion": "any",
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.13/latest.zip",
-    "DownloadLinkTesting": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.13/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.13/latest.zip",
-    "LastUpdate": "1797312436"
+    "DownloadLinkInstall": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.14/latest.zip",
+    "DownloadLinkTesting": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.14/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/golgiApp/EnsembleLights/releases/download/v0.5.14/latest.zip",
+    "LastUpdate": "1797313896"
   }
 ]
