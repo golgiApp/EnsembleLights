@@ -12,11 +12,14 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
+## New in 0.5.10
+- The rig stays in place while the camera moves. In 0.5.9 it was shown one frame late.
+- With the game's **3D Resolution Scaling** below 100, the rig is cut out in small rectangles around the game's UI and name plates. At 100 it follows their exact shape.
+
 ## New in 0.5.9
 - **Watching a band:** type `/elights` and choose **I'm watching a band**. This screen changes only your own view. Press **Match to the music** before the band starts a song; you only need it once, unless the lights seem off later. Background music, sound effects, voices, system sounds and ambience go quiet for up to 25 seconds while it listens, then return. No recording is saved.
 - **One band client draws.** The character chosen under **Setup** is the only band client that shows the lights, including while nothing is loaded and in cross-world parties.
 - **Amount of lights:** small, medium or full, with options to hide the trusses and the lights that are off.
-- The rig is drawn through the game's own UI system, below its windows and name plates.
 
 ## New in 0.5.7 and 0.5.8: drawn in the world
 The rig now uses the game's depth information. Characters, walls and props in front of the rig hide it. Drawing uses [Pictomancy](https://github.com/sourpuh/ffxiv_pictomancy).

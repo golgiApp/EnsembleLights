@@ -299,7 +299,6 @@ namespace EnsembleLights {
             CheckHost();
             if(!watching && !host){
                 // Another client runs the band's lights: draw nothing. /elights here still opens the window.
-                view.Clear();
                 if(open && userOpened && !gui.GameUiHidden) Monitor();
                 return;
             }
@@ -310,7 +309,7 @@ namespace EnsembleLights {
             if(!watching && !monitorShown && player!=null){ monitorShown=true; open=true; }
             if(watching && !preferences.Welcomed && player!=null){ preferences.Welcomed=true; Changed(); open=true; }
             bool wanted = watching ? preferences.AudienceMode || testing : preferences.RigEnabled;
-            if(!wanted && !open){ view.Clear(); return; }
+            if(!wanted && !open)return;
             hostSample = s;
             if(player==null || territory!=client.TerritoryType)placed=false;
             ids.Clear();
@@ -360,7 +359,7 @@ namespace EnsembleLights {
             cue.Disabled = p.Disabled; cue.Brightness = watching ? options.Brightness : p.Brightness; cue.Reach = p.Reach;
             bool drawn=false;
             if(wanted && placed && player!=null && Vector3.DistanceSquared(center,player.Position)<3600){
-                // The game hides its UI layer with Scroll Lock, in group pose and in cutscenes.
+                // The game hides its UI with Scroll Lock, in group pose and in cutscenes.
                 bool uiShown=!gui.GameUiHidden && !client.IsGPosing && !condition[ConditionFlag.OccupiedInCutSceneEvent] && !condition[ConditionFlag.WatchingCutscene] && !condition[ConditionFlag.WatchingCutscene78];
                 view.Begin(center,yaw,watching ? options.Size : preferences.Size,uiShown);
                 try{ rig.Draw(show,cue,songClock,seconds); }finally{ view.End(); }
@@ -368,7 +367,7 @@ namespace EnsembleLights {
             }
             double ms=(Stopwatch.GetTimestamp()-started)*1000.0/Stopwatch.Frequency;
             cost=cost<=0?ms:cost*.95+ms*.05;
-            if(!drawn){ faces=0; view.Clear(); }
+            if(!drawn)faces=0;
             // The monitor is UI: it still hides with the game UI.
             if(open && !gui.GameUiHidden) Monitor();
         }
