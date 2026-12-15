@@ -49,6 +49,8 @@ namespace EnsembleLights {
         public bool FlashWarningAnswered;
         // No flashes, slow changes, less brightness, slow movement.
         public bool CalmMode;
+        // Sections folded away on the Visuals page.
+        public HashSet<string> Folded = new HashSet<string>();
         // Background opacity of the /elights window.
         public float WindowOpacity = 1;
         // Note names on the rig map.

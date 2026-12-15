@@ -14,20 +14,24 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
+## New in 0.5.15
+- The window now has three pages. **Setup**: lights on or off, position, timing and which client draws. **Visuals**: colours, shape, size and single lights, all on one page. **Tracks**: what each track lights up.
+- Click a section title on **Visuals** to fold it away. It stays folded.
+
 ## New in 0.5.14
 - The window has the standard Dalamud title bar, so it can be minimised, pinned and closed like any other.
 - **Window opacity** makes the window background see-through. It is on the **Setup** page, or under **Your view** for viewers.
 
 ## New in 0.5.13
 - **Rig height** raises or lowers everything that hangs, by up to 10 m. The floor beams stay on the ground. Viewers have their own setting.
-- The window is rebuilt with its own look. Each page has one job: **Show** (run it), **Rig** (size, height, shape), **Lights** (switch fixtures), **Colours**, **Tracks** and **Setup**.
+- The window is rebuilt with its own look and a side menu.
 
 ## New in 0.5.12
 - Parts of the rig now cover each other correctly from every angle, not only from the audience.
 
 ## New in 0.5.11
 - Flashing lights warning before any lights are shown, and a calm mode.
-- **Note names** under the picture on the **Lights** page switches the note names on or off.
+- **Note names** under the picture on the **Visuals** page switches the note names on or off.
 - Names and titles no longer cut holes in the rig when 3D Resolution Scaling is below 100. The lights pass over them.
 
 ## New in 0.5.10
@@ -67,8 +71,8 @@ On a match, the delay is stored with the rig settings for subsequent songs. Canc
 - **One client runs the lights.** By default only the party leader's client draws the rig and opens the monitor, so the other clients stay quiet and fast. On the **Setup** tab, choose a specific party member, or *every client*. All clients share the setting, so you can change it from any client with `/elights`. The other band clients don't draw it. Anyone outside the band who has Ensemble Lights sees the lights through audience mode.
 ## First in-game check (no band needed)
 1. Stand where the band plays, facing the audience, and type `/elights test`. A synthetic seven-part band (piano, guitar, flute, kick, snare, bass, trumpet) plays a 32-second loop. In its second half (bars 8–15) the horn, bass and lead play the same syncopated riff, which should set off the **unison** flashes.
-2. Type `/elights` to open the monitor. On the **Lights** page, click a few heads to switch them off. On the **Rig** page, click the shape buttons (V, X, Smile…) and watch the trusses move. On the **Colours** page, click the looks.
-3. Walk into the audience and look back. Check the truss height against your characters, and check that the deck beams sit in the wings, clear of performers. Adjust with **Place rig here** and **Turn around** on the **Show** page, or the size and height sliders on the **Rig** page.
+2. Type `/elights` to open the monitor. On the **Visuals** page, click the looks, click the shape buttons (V, X, Smile…) and watch the trusses move, then click a few heads in the picture to switch them off.
+3. Walk into the audience and look back. Check the truss height against your characters, and check that the deck beams sit in the wings, clear of performers. Adjust with **Place rig here** and **Turn around** on the **Setup** page, or the size and height sliders on the **Visuals** page.
 4. With the band, load a song in MidiBard and start the ensemble; nothing else is needed. Open the **Tracks** tab while it plays and try reassigning a track.
 
 **Technical details** on the **Setup** page shows rig cost in ms per frame, the triangle count and fps. Please note those numbers with the band playing.
@@ -81,7 +85,7 @@ It follows Phish's touring rig since about 2019: moving truss "sticks" on hoists
 - **4 flash blocks** on the low row, for downbeat and snare punches.
 - **6 deck beams** in the wings: long narrow shafts for kick and bass.
 
-Beams are brighter and longer than in 0.4. Brightness and Beam reach sliders on the **Colours** tab let you push them further.
+Beams are brighter and longer than in 0.4. Brightness and Beam length sliders on the **Visuals** page let you push them further.
 
 ## Assigning tracks (live)
 Each MIDI track can drive any mix of **Notes** (the 36-note grid), **Wash** (the colour of all heads), **Bars**, **Spots** (deck beams) and **Flash** (blocks). The Tracks tab shows a row per track with checkboxes; changes take effect immediately, even mid-song, and are remembered for that song. *Back to auto for this song* undoes them.
@@ -107,7 +111,7 @@ Two settings on the **Tracks** tab control it:
 - *Ignore steady pulses*, on by default, so four tracks of straight eighths don't strobe.
 
 ## Auto show
-**Auto show** on the **Show** page turns on all three auto layers. Each can also be taken over separately by clicking a shape, bar mode or colour.
+**Auto show** on the **Visuals** page turns on all three auto layers. Each can also be taken over separately by clicking a shape, bar mode or colour.
 - **Energy** is measured from how many parts are playing and how dense they are. It sorts the music into quiet, building and peak sections, and a section has to last 4 s before it counts.
 - **Shapes** change only at a section change or a big flash, and at most every 16 s:
   - quiet: flat, smile or stagger

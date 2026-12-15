@@ -8,7 +8,7 @@ using Dalamud.Interface.Windowing;
 
 namespace EnsembleLights {
     // The /elights window, with its own frame and look. Audience members get one short page; the band's light host gets a page per job:
-    // Show (run it), Rig (size and shape), Lights (switch fixtures), Colours, Tracks, Setup.
+    // Setup, Visuals and Tracks.
     public sealed partial class Plugin {
         // ---- Look of the window ----
         private static readonly Vector4 Accent = new Vector4(.42f, .78f, .72f, 1), AccentHover = new Vector4(.52f, .85f, .79f, 1), AccentDim = new Vector4(.20f, .37f, .40f, 1);
@@ -49,6 +49,23 @@ namespace EnsembleLights {
             var min = ImGui.GetItemRectMin(); var max = ImGui.GetItemRectMax();
             float y = (float)Math.Round((min.Y + max.Y) / 2) + 1, right = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X;
             if (right > max.X + 12 * S) ImGui.GetWindowDrawList().AddLine(new Vector2(max.X + 12 * S, y), new Vector2(right, y), U32(new Vector3(.25f, .30f, .41f), 1), 1);
+        }
+        // A section that folds when its title is clicked, and stays that way.
+        private bool Fold(string title) {
+            if (preferences.Folded == null) preferences.Folded = new HashSet<string>();
+            bool shown = !preferences.Folded.Contains(title);
+            ImGui.Dummy(new Vector2(1, 4 * S));
+            var p = ImGui.GetCursorScreenPos(); float w = ImGui.GetContentRegionAvail().X, h = ImGui.GetTextLineHeight() + 6 * S;
+            if (ImGui.InvisibleButton("fold" + title, new Vector2(w, h), ImGuiButtonFlags.None)) { if (shown) preferences.Folded.Add(title); else preferences.Folded.Remove(title); Changed(); }
+            bool over = ImGui.IsItemHovered(); Tip(shown ? "Click to fold" : "Click to open");
+            var dl = ImGui.GetWindowDrawList(); uint ink = over ? Shade(0xFFFAF4F0u) : U32(new Vector3(Heading.X, Heading.Y, Heading.Z), 1);
+            var c = p + new Vector2(5 * S, h / 2); float r = 4 * S;
+            if (shown) dl.AddTriangleFilled(c + new Vector2(-r, -r * .6f), c + new Vector2(r, -r * .6f), c + new Vector2(0, r * .8f), ink);
+            else dl.AddTriangleFilled(c + new Vector2(-r * .6f, -r), c + new Vector2(r * .8f, 0), c + new Vector2(-r * .6f, r), ink);
+            dl.AddText(p + new Vector2(16 * S, 3 * S), ink, title);
+            float x = p.X + 28 * S + ImGui.CalcTextSize(title).X, y = (float)Math.Round(p.Y + h / 2) + 1;
+            if (p.X + w > x) dl.AddLine(new Vector2(x, y), new Vector2(p.X + w, y), U32(new Vector3(.25f, .30f, .41f), 1), 1);
+            return shown;
         }
         private static void Note(string text) { ImGui.PushStyleColor(ImGuiCol.Text, Muted); ImGui.TextWrapped(text); ImGui.PopStyleColor(1); }
         private static void Row(string label) {
@@ -132,19 +149,16 @@ namespace EnsembleLights {
             ImGui.SetCursorPos(new Vector2(menu ? MenuWidth * S : 1, top));
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 8) * S);
             // Leave the rounded corners of the window free.
-            bool shown = ImGui.BeginChild("content", ImGui.GetWindowSize() - ImGui.GetCursorPos() - new Vector2(2, 12 * S), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
+            bool shown = ImGui.BeginChild("content" + (warning ? "warning" : watching ? "watch" : !host ? "other" : MenuNames[page]), ImGui.GetWindowSize() - ImGui.GetCursorPos() - new Vector2(2, 12 * S), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
             ImGui.PopStyleVar(1);
             try {
                 if (!shown) return;
                 if (warning) WarningScreen();
                 else if (watching) WatchScreen();
                 else if (!host) OtherClientScreen();
-                else if (page == 0) ShowPage();
-                else if (page == 1) RigPage();
-                else if (page == 2) LightsPage();
-                else if (page == 3) ColourPage();
-                else if (page == 4) TrackPage();
-                else SetupPage();
+                else if (page == 0) SetupPage();
+                else if (page == 1) VisualsPage();
+                else TrackPage();
             } finally { ImGui.EndChild(); }
         }
 
@@ -168,8 +182,8 @@ namespace EnsembleLights {
             if (Pick("In the band", !watching, false, "I'm performing: run the light show for my own band.", button) && watching) SetMode("perform");
         }
 
-        private static readonly string[] MenuNames = { "Show", "Rig", "Lights", "Colours", "Tracks", "Setup" };
-        private static readonly string[] MenuTips = { "Run the show: on and off, position, timing.", "Size, height and shape of the rig.", "Switch lights on or off.", "Colours, brightness and beam length.", "Choose what each track lights up.", "Which client shows the lights." };
+        private static readonly string[] MenuNames = { "Setup", "Visuals", "Tracks" };
+        private static readonly string[] MenuTips = { "Switch the show on, place the rig and set the timing.", "Everything you see: colours, shape, size and single lights.", "Choose what each track lights up." };
         private void Menu(float top) {
             var dl = ImGui.GetWindowDrawList(); var p = ImGui.GetWindowPos();
             float w = MenuWidth * S, h = 36 * S;
@@ -277,53 +291,27 @@ namespace EnsembleLights {
             if (ImGui.Checkbox("Lights that are off", ref unlit)) { v.HideUnlit = !unlit; Changed(); }
         }
 
-        // ---- Show: what you need while the band plays ----
-        private void ShowPage() {
-            Section("Now");
-            Dot(songClock >= 0);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextWrapped((string.IsNullOrEmpty(song) ? "" : song + "  -  ") + (status ?? ""));
-            bool on = preferences.RigEnabled;
-            if (ImGui.Checkbox("Show the lights", ref on)) { preferences.RigEnabled = on; Changed(); }
-            ImGui.SameLine(); CalmOption();
-            ImGui.SameLine();
+        private void Delay(int step) { preferences.LightDelayMs = Math.Max(0, Math.Min(HostDelay.MaxMs, preferences.LightDelayMs + step)); Changed(); }
+
+        // ---- Visuals: everything that changes how the show looks, on one page ----
+        private void VisualsPage() {
+            ImGui.Dummy(new Vector2(1, 2 * S));
             bool auto = preferences.AutoLook && preferences.AutoFormation && preferences.AutoBars;
             if (ImGui.Checkbox("Auto show", ref auto)) { preferences.AutoLook = preferences.AutoFormation = preferences.AutoBars = auto; Changed(); }
             Tip("Shapes, bar movement and colours follow the music. Choosing any of them yourself turns that part of it off.");
             ImGui.SameLine(); if (Pick(testing ? "Stop test" : "Test pattern", testing, false, "Play the built-in test song to see the rig without the band.")) Test(!testing);
 
-            Section("Position");
-            Note("Stand where the band plays, face the audience, then place the rig.");
-            if (ImGui.Button("Place rig here", Vector2.Zero)) Place(false);
-            ImGui.SameLine(); if (ImGui.Button("Turn around", Vector2.Zero)) Turn();
-            Tip("Turns the rig 180 degrees and remembers it.");
-
-            Section("Timing");
-            Note("If the lights run ahead of the sound, add delay. Calibrating measures it for you: press it before you start a song.");
-            Row("Light delay");
-            foreach (int step in new[] { -50, -10 }) { if (ImGui.Button(step + "##delay", Vector2.Zero)) Delay(step); Tip("Lights " + -step + " ms earlier."); ImGui.SameLine(); }
-            ImGui.TextUnformatted((int)preferences.LightDelayMs + " ms");
-            foreach (int step in new[] { 10, 50 }) { ImGui.SameLine(); if (ImGui.Button("+" + step + "##delay", Vector2.Zero)) Delay(step); Tip("Lights " + step + " ms later."); }
-            Row("Measure it");
-            if (ImGui.Button(calibration != null ? "Cancel" : preferences.AudioCalibrated ? "Calibrate again" : "Calibrate", Vector2.Zero)) ToggleCalibration();
-            Tip("Press before playback. Other game sounds go quiet until the opening notes are matched, then return.");
-            if (calibration == null) {
-                ImGui.SameLine(); if (ImGui.Button("Tap first note", Vector2.Zero)) CalibrateHost();
-                Tip("Start a song and click when you hear its first note.");
-            } else ImGui.TextWrapped(calibration.Status);
-            if (notice != null) { ImGui.Spacing(); ImGui.TextWrapped(notice); }
+            if (Fold("Colours and brightness")) ColourSection();
+            if (Fold("Shape and movement")) ShapeSection();
+            if (Fold("Size and height")) RigSize(ref preferences.Size, preferences.Stage);
+            if (Fold("Switch lights on or off")) LightsSection();
+            ImGui.Dummy(new Vector2(1, 6 * S));
         }
-        private void Delay(int step) { preferences.LightDelayMs = Math.Max(0, Math.Min(HostDelay.MaxMs, preferences.LightDelayMs + step)); Changed(); }
 
-        // ---- Rig: how big it is, how high it hangs and what shape it makes ----
         private static readonly string[] ShapeTips = {"Level all trusses.", "Raise the outside ends.", "Raise the centre into a peak.", "Curve upward at the sides.", "Curve upward in the centre.", "Cross the high and low rows.", "Alternate the heights of adjacent trusses.", "Run a travelling wave through the trusses."};
         private static readonly string[] BarTips = {"Aim the bars together.", "Spread the bars outward.", "Alternate the tilt of adjacent bars.", "Roll the tilt across the grid.", "Rotate the bars continuously."};
-        private void RigPage() {
-            Section("Size and height");
-            RigSize(ref preferences.Size, preferences.Stage);
-
-            Section("Truss shape");
-            Row("Shape");
+        private void ShapeSection() {
+            Row("Truss shape");
             if (Pick("Auto##shape", preferences.AutoFormation, false, "The shape follows the music.")) { preferences.AutoFormation = true; Changed(); }
             for (int i = 0; i < Design.FormationNames.Length; i++) {
                 string label = Design.FormationNames[i] + "##shape";
@@ -331,15 +319,13 @@ namespace EnsembleLights {
                 bool current = (int)cue.Formation == i;
                 if (Pick(label, current && !preferences.AutoFormation, current && preferences.AutoFormation, ShapeTips[i])) { preferences.AutoFormation = false; preferences.Formation = i; Changed(); }
             }
-            Slide("Speed", ref preferences.TrussSpeed, .1f, 4f, "%.2f x", "How fast the trusses move to a new shape. 1.00 is normal.");
+            Slide("Truss speed", ref preferences.TrussSpeed, .1f, 4f, "%.2f x", "How fast the trusses move to a new shape. 1.00 is normal.");
             Row("Movement");
             if (ImGui.Checkbox("Extra wave", ref preferences.VerticalWave)) Changed();
             Tip("Adds a slow rise and fall to any shape.");
             ImGui.SameLine(); ImGui.Checkbox("Hold still", ref motionPaused);
             Tip("Freezes the trusses and beams where they are. Notes, colours and flashes keep playing.");
-
-            Section("Pixel bars");
-            Row("Pattern");
+            Row("Pixel bars");
             if (Pick("Auto##bars", preferences.AutoBars, false, "The bars follow the music.")) { preferences.AutoBars = true; Changed(); }
             for (int i = 0; i < Design.BarModeNames.Length; i++) {
                 string label = Design.BarModeNames[i] + "##bars";
@@ -349,9 +335,7 @@ namespace EnsembleLights {
             }
         }
 
-        // ---- Lights: switch single lights or whole groups ----
-        private void LightsPage() {
-            Section("Switch lights on or off");
+        private void LightsSection() {
             Note("Click a light in the picture, or use the group buttons under it. A red line means it is off.");
             var dl = ImGui.GetWindowDrawList();
             var origin = ImGui.GetCursorScreenPos();
@@ -444,11 +428,9 @@ namespace EnsembleLights {
             }
         }
 
-        // ---- Colours ----
-        private void ColourPage() {
-            Section("Colour look");
+        private void ColourSection() {
             bool auto = preferences.AutoLook;
-            if (ImGui.Checkbox("Auto: cool colours for slow songs, warm for lively ones", ref auto)) { preferences.AutoLook = auto; Changed(); }
+            if (ImGui.Checkbox("Auto colours: cool colours for slow songs, warm for lively ones", ref auto)) { preferences.AutoLook = auto; Changed(); }
             var dl = ImGui.GetWindowDrawList();
             float gap = ImGui.GetStyle().ItemSpacing.X, width = (ImGui.GetContentRegionAvail().X - 3 * gap) / 4;
             var size = new Vector2(width, 54 * S);
@@ -472,9 +454,7 @@ namespace EnsembleLights {
                     else dl.AddRectFilled(q, q + new Vector2(chip - 3 * S, 15 * S), U32(chips[c], 1), 3 * S);
                 }
             }
-
-            Section("Your own colours");
-            Note("Click a colour to change it. This turns Auto off.");
+            Note("Or click a colour to change it yourself. This turns Auto off.");
             var mine = preferences.AutoLook ? Design.Looks[show.AutoLook].Copy() : preferences.CurrentLook();
             bool changed = false;
             changed |= ImGui.ColorEdit3("Notes", ref mine.Notes, ImGuiColorEditFlags.NoInputs); ImGui.SameLine();
@@ -485,16 +465,14 @@ namespace EnsembleLights {
             bool byNote = mine.ByNote;
             if (ImGui.Checkbox("Rainbow: a different colour for each note", ref byNote)) { mine.ByNote = byNote; changed = true; }
             if (changed) { preferences.AutoLook = false; preferences.Store(mine); Changed(); }
-
-            Section("Beams");
             Slide("Brightness", ref preferences.Brightness, .2f, 2.5f, "%.2f", "How bright the beams are.");
-            Slide("Length", ref preferences.Reach, .6f, 2.5f, "%.2f", "How far the beams reach.");
+            Slide("Beam length", ref preferences.Reach, .6f, 2.5f, "%.2f", "How far the beams reach.");
         }
 
         // ---- Tracks: who drives what, editable during playback ----
         private void TrackPage() {
             Section("What each track lights up");
-            if (parts.Length == 0) Note("Load a song in MidiBard, or start the test pattern on the Show page.");
+            if (parts.Length == 0) Note("Load a song in MidiBard, or start the test pattern on the Visuals page.");
             else {
                 Note("Changes apply at once and are remembered for this song. Point at a track to see why it was set that way.");
                 if (ImGui.BeginTable("tracks", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit, Vector2.Zero, 0)) {
@@ -568,14 +546,42 @@ namespace EnsembleLights {
             return best;
         }
 
-        // ---- Setup: things you set once ----
+        // ---- Setup: switch the show on, place it, time it, and choose who draws it ----
         private void SetupPage() {
+            Section("The show");
+            Dot(songClock >= 0);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextWrapped((string.IsNullOrEmpty(song) ? "" : song + "  -  ") + (status ?? ""));
+            bool on = preferences.RigEnabled;
+            if (ImGui.Checkbox("Show the lights", ref on)) { preferences.RigEnabled = on; Changed(); }
+            ImGui.SameLine(); CalmOption();
+
+            Section("Position");
+            Note("Stand where the band plays, face the audience, then place the rig.");
+            if (ImGui.Button("Place rig here", Vector2.Zero)) Place(false);
+            ImGui.SameLine(); if (ImGui.Button("Turn around", Vector2.Zero)) Turn();
+            Tip("Turns the rig 180 degrees and remembers it.");
+
+            Section("Timing");
+            Note("If the lights run ahead of the sound, add delay. Calibrating measures it for you: press it before you start a song.");
+            Row("Light delay");
+            foreach (int step in new[] { -50, -10 }) { if (ImGui.Button(step + "##delay", Vector2.Zero)) Delay(step); Tip("Lights " + -step + " ms earlier."); ImGui.SameLine(); }
+            ImGui.TextUnformatted((int)preferences.LightDelayMs + " ms");
+            foreach (int step in new[] { 10, 50 }) { ImGui.SameLine(); if (ImGui.Button("+" + step + "##delay", Vector2.Zero)) Delay(step); Tip("Lights " + step + " ms later."); }
+            Row("Measure it");
+            if (ImGui.Button(calibration != null ? "Cancel" : preferences.AudioCalibrated ? "Calibrate again" : "Calibrate", Vector2.Zero)) ToggleCalibration();
+            Tip("Press before playback. Other game sounds go quiet until the opening notes are matched, then return.");
+            if (calibration == null) {
+                ImGui.SameLine(); if (ImGui.Button("Tap first note", Vector2.Zero)) CalibrateHost();
+                Tip("Start a song and click when you hear its first note.");
+            } else ImGui.TextWrapped(calibration.Status);
+            if (notice != null) { ImGui.Spacing(); ImGui.TextWrapped(notice); }
+
             HostChooser();
             Section("This window");
             OpacitySlider();
-            Section("Commands");
-            Note("/elights opens this window. You can add: place, turn, test, auto, show, hide, size <0.3-2.5>, or map <channel> <notes|wash|bars|spots|flash|none>.");
             ImGui.Spacing();
+            if (ImGui.CollapsingHeader("Commands", ImGuiTreeNodeFlags.None)) Note("/elights opens this window. You can add: place, turn, test, auto, show, hide, size <0.3-2.5>, or map <channel> <notes|wash|bars|spots|flash|none>.");
             if (ImGui.CollapsingHeader("Technical details", ImGuiTreeNodeFlags.None)) {
                 ImGui.TextUnformatted(string.Format(CultureInfo.InvariantCulture, "{0:0.00} ms per frame, {1} triangles, {2:0} fps", cost, faces, fps));
                 ImGui.TextUnformatted(show.Playing + " parts playing, section: " + (show.Section == 0 ? "quiet" : show.Section == 1 ? "building" : "peak"));
@@ -586,15 +592,19 @@ namespace EnsembleLights {
         private void HostChooser() {
             Section("Which client shows the lights");
             string current = preferences.Host ?? "";
-            if (ImGui.RadioButton("Party leader" + (current.Length == 0 && hostName.Length > 0 ? " (" + hostName + ")" : "") + "##host", current.Length == 0)) { preferences.Host = ""; Changed(); }
+            string leader = "Party leader" + (current.Length == 0 && hostName.Length > 0 ? " (" + hostName + ")" : "");
             var names = new List<string>(members);
             if (localName.Length > 0 && !names.Contains(localName)) names.Insert(0, localName);
             if (current.Length > 0 && current != "*" && !names.Contains(current)) names.Add(current);
-            foreach (var name in names) {
-                if (ImGui.RadioButton(name + (name == localName ? " (this client)" : "") + "##host", current == name)) { preferences.Host = name; Changed(); }
+            Func<string, string> label = name => name + (name == localName ? " (this client)" : "");
+            Row("Client");
+            if (ImGui.BeginCombo("##host", current.Length == 0 ? leader : current == "*" ? "Every client" : label(current), ImGuiComboFlags.HeightLargest)) {
+                if (ImGui.Selectable(leader + "##leader", current.Length == 0)) { preferences.Host = ""; Changed(); }
+                foreach (var name in names) if (ImGui.Selectable(label(name) + "##client", current == name)) { preferences.Host = name; Changed(); }
+                if (ImGui.Selectable("Every client##all", current == "*")) { preferences.Host = "*"; Changed(); }
+                Tip("Each client draws its own copy, which is slow with many clients.");
+                ImGui.EndCombo();
             }
-            if (ImGui.RadioButton("Every client##host", current == "*")) { preferences.Host = "*"; Changed(); }
-            Tip("Each client draws its own copy, which is slow with many clients.");
         }
     }
 }
