@@ -15,6 +15,7 @@ namespace EnsembleLights {
         private PctDrawList list;
         private Vector3 origin, right, forward;
         private float scale, pixel;
+        private bool native;
         public readonly string Error;
         public Vector3 Eye { get; private set; }
         public float Tolerance { get; set; }
@@ -22,7 +23,7 @@ namespace EnsembleLights {
         public StageView(IDalamudPluginInterface api) {
             try {
                 context = PctService.Initialize(api, new PctOptions {
-                    EnableVfxRenderer = false, MaxTriangleVertices = MaxTriangles * 3,
+                    EnableVfxRenderer = false, EnableKtkOutput = true, MaxTriangleVertices = MaxTriangles * 3,
                     MaxFans = 16, MaxStrokeSegments = 64, MaxClipZones = 16, MaxSpheres = 16, MaxImages = 16, MaxSprites = 16
                 });
             } catch (Exception e) { Error = "World drawing could not start: " + e.Message; }
@@ -31,13 +32,23 @@ namespace EnsembleLights {
         private Vector3 World(Vector3 p) { return origin + right * p.X + forward * p.Z + Vector3.UnitY * (p.Y * scale); }
 
         // Always pair with End, also when nothing can be drawn this frame.
-        public void Begin(Vector3 center, float yaw, float size) {
+        // underUi draws through the game's own UI system, below its windows and name plates. That layer is hidden together
+        // with the game UI, so while the UI is hidden the picture goes straight to the screen instead.
+        public void Begin(Vector3 center, float yaw, float size, bool underUi) {
             origin = center; scale = size; Tolerance = .05f;
             float sin = (float)Math.Sin(yaw), cos = (float)Math.Cos(yaw);
             forward = new Vector3(sin, 0, cos) * size; right = new Vector3(cos, 0, -sin) * size;
             list = null;
-            if (context == null || !ReadCamera()) return;
-            list = PctService.Draw(ImGui.GetBackgroundDrawList(), new PctDrawHints { DrawInCutscene = true });
+            if (context == null) return;
+            if (ReadCamera()) list = PctService.Draw(ImGui.GetBackgroundDrawList(), new PctDrawHints { DrawInCutscene = true, AutoDraw = underUi ? AutoDraw.NativeOverlay : AutoDraw.ImGuiOverlay });
+            if (list == null) Clear(); else native = underUi;
+        }
+        // The game keeps showing the last picture in its UI layer until told otherwise.
+        public void Clear() {
+            if (!native || context == null) return;
+            var l = PctService.Draw(ImGui.GetBackgroundDrawList(), new PctDrawHints { DrawInCutscene = true, DrawWhenFaded = true, AutoDraw = AutoDraw.None });
+            if (l == null) return;
+            l.Dispose(); native = false;
         }
         public void End() { var l = list; list = null; if (l != null) l.Dispose(); }
 

@@ -6,9 +6,11 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using Newtonsoft.Json;
 
 namespace EnsembleLights {
@@ -39,6 +41,7 @@ namespace EnsembleLights {
 
         private bool testing, motionPaused;
         private Snapshot hostSample;
+        private readonly ICondition condition;
         private readonly IGameConfig gameConfig;
         private readonly IFramework framework;
         private HostCalibration calibration;
@@ -58,8 +61,8 @@ namespace EnsembleLights {
         private double songClock = -1;
         private string song, status;
 
-        public Plugin(IDalamudPluginInterface api, ICommandManager commands, IPartyList party, IGameGui gui, IObjectTable objects, IClientState client, IGameConfig gameConfig, IFramework framework, IGameInteropProvider interop) {
-            this.gameConfig=gameConfig; this.framework=framework; listener=new PerformanceListener(interop);
+        public Plugin(IDalamudPluginInterface api, ICommandManager commands, IPartyList party, IGameGui gui, IObjectTable objects, IClientState client, IGameConfig gameConfig, IFramework framework, IGameInteropProvider interop, ICondition condition) {
+            this.condition=condition; this.gameConfig=gameConfig; this.framework=framework; listener=new PerformanceListener(interop);
             this.objects=objects; this.client=client; this.gui=gui; view=new StageView(api); rig=new StageRig(view);
             this.api = api; this.commands = commands; this.party = party;
             settingsPath = Path.Combine(api.ConfigDirectory.FullName, "routing.json");
@@ -99,12 +102,11 @@ namespace EnsembleLights {
                 if (args == "test") { Test(!testing); return; }
                 if (args == "turn") { Turn(); return; }
                 if (args == "auto") { preferences.AutoLook = preferences.AutoFormation = preferences.AutoBars = true; notice = "Auto show: shapes, bar moves and colours follow the music."; }
-                else if (args == "hide") preferences.RigEnabled = false;
-                else if (args == "show") preferences.RigEnabled = true;
+                else if (args == "hide" || args == "show") { if (watching) preferences.AudienceMode = args == "show"; else preferences.RigEnabled = args == "show"; }
                 else if (words.Length == 2 && words[0]=="size") {
                     float size;
                     if (!float.TryParse(words[1],NumberStyles.Float,CultureInfo.InvariantCulture,out size) || !(size>=.3f && size<=2.5f)) throw new ArgumentException("Use /elights size 0.3 through 2.5.");
-                    preferences.Size=size;
+                    if (watching) preferences.Watch.Size=size; else preferences.Size=size;
                 } else if (words.Length >= 3 && words[0] == "map" && int.TryParse(words[1], out channel) && channel >= 1 && channel <= 16) {
                     var t = Target.None;
                     for (int i = 2; i < words.Length; i++) t |= ParseTarget(words[i]);
@@ -158,7 +160,9 @@ namespace EnsembleLights {
 
         // ---- Which client runs the lights ----
         // Every client in a multibox loads the plugin, but only the host draws the rig and opens the monitor.
-        private bool host = true, monitorShown, userOpened;
+        private bool host = true, watching, monitorShown, userOpened;
+        private readonly List<ulong> memberIds = new List<ulong>();
+        private readonly Preferences watchShow = new Preferences();
         private string hostName = "", localName = "";
         private long nextHostCheck, settingsStamp;
         private readonly List<string> members = new List<string>();
@@ -179,15 +183,33 @@ namespace EnsembleLights {
             }
             var player = objects.LocalPlayer;
             localName = player == null ? "" : player.Name.TextValue;
-            members.Clear();
-            for (int i = 0; i < party.Length; i++) { var m = party[i]; if (m != null) members.Add(m.Name.TextValue); }
+            bool band = api.InstalledPlugins.Any(p => p.InternalName == "ZuneBard" && p.IsLoaded);
+            string mode;
+            watching = preferences.Modes != null && preferences.Modes.TryGetValue(localName, out mode) ? mode == "watch" : !band;
+            members.Clear(); memberIds.Clear();
+            for (int i = 0; i < party.Length; i++) { var m = party[i]; if (m != null) { members.Add(m.Name.TextValue); memberIds.Add((ulong)m.ContentId); } }
             string leader = "";
             if (party.Length > 0 && party.PartyLeaderIndex < party.Length) { var m = party[(int)party.PartyLeaderIndex]; if (m != null) leader = m.Name.TextValue; }
+            if (members.Count == 0) leader = CrossWorldParty();
             string wanted = preferences.Host ?? "";
             if (wanted == "*") { hostName = localName; host = true; }
-            else if (wanted.Length > 0 && members.Contains(wanted)) { hostName = wanted; host = wanted == localName; }
-            // Party leader by default; solo, or the chosen member has left, the leader (or this client) hosts.
-            else { hostName = leader.Length > 0 ? leader : localName; host = party.Length == 0 || leader.Length == 0 || leader == localName; }
+            // A chosen character is the only one that draws, whatever the party looks like at the moment.
+            else if (wanted.Length > 0) { hostName = wanted; host = wanted == localName; }
+            // Party leader by default, or this client when it is alone.
+            else { hostName = leader.Length > 0 ? leader : localName; host = leader.Length == 0 || leader == localName; }
+        }
+        // The normal party list is empty in a cross-world party.
+        private unsafe string CrossWorldParty() {
+            string leader = "";
+            var proxy = InfoProxyCrossRealm.Instance();
+            if (proxy == null || !InfoProxyCrossRealm.IsCrossRealmParty() || proxy->LocalPlayerGroupIndex >= proxy->CrossRealmGroups.Length) return leader;
+            var group = proxy->CrossRealmGroups[proxy->LocalPlayerGroupIndex];
+            for (int i = 0; i < group.GroupMemberCount && i < group.GroupMembers.Length; i++) {
+                var m = group.GroupMembers[i];
+                members.Add(m.NameString); memberIds.Add(m.ContentId);
+                if (m.IsPartyLeader) leader = m.NameString;
+            }
+            return leader;
         }
 
         // ---- Lights follow the heard sound, not MidiBard's early note schedule ----
@@ -210,7 +232,36 @@ namespace EnsembleLights {
             catch(Exception e){restoreMessage=message;retryRestoreAt=Environment.TickCount64+500;notice=e.Message;return;}
             restoreMessage=null;calibration=null;notice=message;
         }
+        // ---- Audience calibration ----
+        private AudienceCalibration audienceCalibration;
+        private string audienceRestore;
+        private long audienceRetryAt;
+        private void ToggleAudienceCalibration() {
+            if (audienceCalibration != null) { EndAudienceCalibration("Stopped."); return; }
+            if (testing) Test(false);
+            try { audienceCalibration = new AudienceCalibration(gameConfig); notice = null; } catch (Exception e) { notice = e.Message; }
+        }
+        private void EndAudienceCalibration(string message) {
+            if (audienceCalibration == null) return;
+            try { audienceCalibration.Dispose(); }
+            catch (Exception e) { audienceRestore = message; audienceRetryAt = Environment.TickCount64 + 500; notice = e.Message; return; }
+            audienceRestore = null; audienceCalibration = null; notice = message;
+        }
+        private void AudienceCalibrationUpdate() {
+            if (audienceCalibration == null) return;
+            if (audienceRestore != null) { if (Environment.TickCount64 >= audienceRetryAt) EndAudienceCalibration(audienceRestore); return; }
+            try {
+                if (!watching || objects.LocalPlayer == null) { EndAudienceCalibration("Stopped."); return; }
+                int? delay = audienceCalibration.Tick(audience);
+                if (!delay.HasValue) return;
+                preferences.AudienceOffsetMs = delay.Value; preferences.AudienceCalibrated = true;
+                EndAudienceCalibration("Done. The lights are timed to the music you hear.");
+                Save();
+            } catch (Exception e) { EndAudienceCalibration(e.Message); }
+        }
+
         private void CalibrationUpdate(IFramework f) {
+            AudienceCalibrationUpdate();
             if(calibration==null)return;
             if(restoreMessage!=null){
                 if(Environment.TickCount64>=retryRestoreAt)EndCalibration(restoreMessage);
@@ -245,61 +296,79 @@ namespace EnsembleLights {
             if(dirty && Environment.TickCount64-savedAt>1000){ savedAt=Environment.TickCount64; Save(); settingsStamp=0; }
             var s=connection.Read();
             var player=objects.LocalPlayer;
-            // Audience mode: near a band this client is not part of, the lights follow the notes this game receives.
-            bool listening = preferences.AudienceMode && !testing && s.Parts.Length==0
-                && audience.Update(listener, objects, Environment.TickCount64, preferences.AudienceOffsetMs, player==null ? 0u : player.EntityId);
-            if(!listening){
-                CheckHost();
-                if(!host){
-                    // Not the light host: stay out of the way. /elights here still opens the monitor to change the host.
-                    if(open && userOpened && !gui.GameUiHidden) Monitor();
-                    return;
-                }
-                // Only band clients (MidiBard installed) open the operator window by themselves.
-                if(!monitorShown){ monitorShown=true; if(api.InstalledPlugins.Any(p => p.InternalName == "ZuneBard" && p.IsLoaded)) open=true; }
+            CheckHost();
+            if(!watching && !host){
+                // Another client runs the band's lights: draw nothing. /elights here still opens the window.
+                view.Clear();
+                if(open && userOpened && !gui.GameUiHidden) Monitor();
+                return;
             }
-            if(!preferences.RigEnabled && !open)return;
+            // Watching: the lights follow the notes this game receives from a band nearby.
+            bool listening = watching && preferences.AudienceMode
+                && audience.Update(listener, objects, Environment.TickCount64, preferences.AudienceOffsetMs, player==null ? 0u : player.EntityId);
+            // The band's light host opens the controls by itself; an audience member sees the window once, the first time.
+            if(!watching && !monitorShown && player!=null){ monitorShown=true; open=true; }
+            if(watching && !preferences.Welcomed && player!=null){ preferences.Welcomed=true; Changed(); open=true; }
+            bool wanted = watching ? preferences.AudienceMode || testing : preferences.RigEnabled;
+            if(!wanted && !open){ view.Clear(); return; }
             hostSample = s;
             if(player==null || territory!=client.TerritoryType)placed=false;
             ids.Clear();
-            for(int i=0;i<party.Length;i++){var member=party[i];if(member!=null)ids.Add((ulong)member.ContentId);}
+            foreach(var id in memberIds)ids.Add(id);
             double raw=connection.Clock(s);
             object liveKey; Part[] liveParts; string liveSong;
             double clock=Delayed(s, raw, out liveKey, out liveParts, out liveSong);
             if(listening){
                 liveKey=audience.Key; liveParts=audience.Parts; liveSong=null; clock=audience.Clock; raw=clock;
                 ids.Clear(); foreach(var id in audience.Party) ids.Add(id);
-                if(player!=null && (!placed || audience.Moved)){ center=audience.Center; yaw=audience.Yaw; territory=client.TerritoryType; placed=true; }
+                placed=player!=null && audience.Center!=Vector3.Zero;
+                if(placed){ center=audience.Center; yaw=audience.Yaw; territory=client.TerritoryType; }
+            } else if(watching){
+                liveKey=null; liveParts=new Part[0]; liveSong=null; clock=raw=-1;
+                if(!testing)placed=false;
             }
             // Real playback always wins over the test pattern.
-            bool demoActive=testing && raw<0 && clock<0;
-            if(preferences.RigEnabled && !placed && player!=null && (s.Parts.Length>0 || demoActive))Place(true);
+            bool demoActive=testing && !listening && raw<0 && clock<0;
+            if(wanted && !placed && player!=null){
+                if(!watching){ if(s.Parts.Length>0 || demoActive)Place(true); }
+                // A preview for the audience stands in front of the viewer, facing them.
+                else if(demoActive){
+                    float r=player.Rotation; center=player.Position+new Vector3((float)Math.Sin(r),0,(float)Math.Cos(r))*12;
+                    yaw=r+(float)Math.PI; territory=client.TerritoryType; placed=true;
+                }
+            }
             object key = demoActive ? demoKey : liveKey;
             parts = demoActive ? demo : liveParts;
             activeParty = demoActive ? demoParty : ids;
             songClock = demoActive ? demoClock.Elapsed.TotalMilliseconds % Show.DemoLengthMs : clock;
             song = demoActive ? "Test pattern" : liveSong;
-            status = demoActive ? "Playing" : listening ? "Listening to " + audience.Performers + " performers" : s.Status;
+            status = demoActive ? "Playing" : listening ? "Watching " + audience.Performers + (audience.Performers==1 ? " performer" : " performers") : s.Status;
 
             var started=Stopwatch.GetTimestamp();
-            router.Update(listening ? audience.RoutingKey : key, song, parts, preferences);
-            show.AllOctaves = preferences.AllOctaves; show.UnisonMin = preferences.UnisonParts; show.IgnorePulse = preferences.IgnorePulse;
+            // The audience always gets the automatic show; the band's controls do not apply to it.
+            var p=watching ? watchShow : preferences; var options=watching ? preferences.Watch : preferences.Stage;
+            router.Update(listening ? audience.RoutingKey : key, song, parts, p);
+            // With fewer rows, every octave shares the rows that are left so no note goes missing.
+            show.AllOctaves = p.AllOctaves || options.Rows<Design.Rows; show.UnisonMin = p.UnisonParts; show.IgnorePulse = p.IgnorePulse;
             show.Update(key, parts, router.Targets, activeParty, songClock);
-            cue.Look = Blend(preferences.AutoLook ? Design.Looks[show.AutoLook] : preferences.CurrentLook(), seconds);
-            cue.Formation = preferences.AutoFormation ? show.AutoFormation : (Formation)preferences.Formation;
-            cue.BarMode = preferences.AutoBars ? show.AutoBarMode : (BarMode)preferences.BarMode;
-            cue.MotionPaused = motionPaused; cue.VerticalWave = preferences.VerticalWave;
-            cue.TrussSpeed = Math.Max(.1f, Math.Min(4, preferences.TrussSpeed));
-            cue.Disabled = preferences.Disabled; cue.Brightness = preferences.Brightness; cue.Reach = preferences.Reach;
+            cue.Look = Blend(p.AutoLook ? Design.Looks[show.AutoLook] : p.CurrentLook(), seconds);
+            cue.Formation = p.AutoFormation ? show.AutoFormation : (Formation)p.Formation;
+            cue.BarMode = p.AutoBars ? show.AutoBarMode : (BarMode)p.BarMode;
+            cue.MotionPaused = motionPaused && !watching; cue.VerticalWave = p.VerticalWave;
+            cue.TrussSpeed = Math.Max(.1f, Math.Min(4, p.TrussSpeed));
+            cue.Rows = options.Rows; cue.Trusses = options.Trusses; cue.HideUnlit = options.HideUnlit;
+            cue.Disabled = p.Disabled; cue.Brightness = watching ? options.Brightness : p.Brightness; cue.Reach = p.Reach;
             bool drawn=false;
-            if(preferences.RigEnabled && placed && player!=null && Vector3.DistanceSquared(center,player.Position)<3600){
-                view.Begin(center,yaw,preferences.Size);
+            if(wanted && placed && player!=null && Vector3.DistanceSquared(center,player.Position)<3600){
+                // The game hides its UI layer with Scroll Lock, in group pose and in cutscenes.
+                bool uiShown=!gui.GameUiHidden && !client.IsGPosing && !condition[ConditionFlag.OccupiedInCutSceneEvent] && !condition[ConditionFlag.WatchingCutscene] && !condition[ConditionFlag.WatchingCutscene78];
+                view.Begin(center,yaw,watching ? options.Size : preferences.Size,uiShown);
                 try{ rig.Draw(show,cue,songClock,seconds); }finally{ view.End(); }
                 drawn=true; faces=rig.Faces;
             }
             double ms=(Stopwatch.GetTimestamp()-started)*1000.0/Stopwatch.Frequency;
             cost=cost<=0?ms:cost*.95+ms*.05;
-            if(!drawn)faces=0;
+            if(!drawn){ faces=0; view.Clear(); }
             // The monitor is UI: it still hides with the game UI.
             if(open && !gui.GameUiHidden) Monitor();
         }
@@ -308,7 +377,7 @@ namespace EnsembleLights {
         public void Dispose() {
             listener.Dispose();
             framework.Update -= CalibrationUpdate;
-            EndCalibration("Calibration ended.");
+            EndCalibration("Calibration ended."); EndAudienceCalibration("Stopped.");
             if (dirty) Save();
             api.UiBuilder.Draw -= Draw;
             api.UiBuilder.OpenMainUi -= OpenMonitor;

@@ -19,7 +19,7 @@ namespace EnsembleLights {
         public const int Slots = 8, Steps = 60, Header = 8, Record = 128;
 
         internal sealed class Performer { public uint Id; public byte Count; public byte[] Notes = new byte[Steps], Tones = new byte[Steps]; }
-        internal sealed class Packet { public long At; public uint Source; public ushort World; public List<Performer> Performers = new List<Performer>(); }
+        internal sealed class Packet { public long At; public int Number; public uint Source; public ushort World; public List<Performer> Performers = new List<Performer>(); }
 
         private readonly Hook<ReceiveDelegate> hook;
         private readonly object gate = new object();
@@ -46,7 +46,7 @@ namespace EnsembleLights {
                     Marshal.Copy(r + 5 + Steps, f.Tones, 0, Steps);
                     p.Performers.Add(f);
                 }
-                lock (gate) { packets.Add(p); if (packets.Count > 60) packets.RemoveAt(0); Received++; }
+                lock (gate) { p.Number = Received + 1; packets.Add(p); if (packets.Count > 60) packets.RemoveAt(0); Received++; }
             } catch { }
             return result;
         }

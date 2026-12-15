@@ -8,13 +8,18 @@ namespace EnsembleLights {
     // Audience mode: turns the bard notes this client's game receives into the same parts the show engine uses.
     // Works for anyone near a performing band: no MIDI file, no MidiBard, no setup.
     // Encoding (matches MidiBard 2 Beta's packet export): 60 slots of 50 ms per packet; 254 and 255 mean no new
-    // note (254 is taken as a release); any other value v is the note MIDI v + 24.
+    // note; any other value v is the note MIDI v + 24.
     internal sealed class Audience {
-        private const double SlotMs = 50, MaxHoldMs = 2000, KeepMs = 120000, EndAfterMs = 6000;
+        private const double SlotMs = 50, MaxHoldMs = 2000, KeepMs = 120000, EndAfterMs = 6000, PacketMs = 3000, NewSongMs = 8000;
         private sealed class Track { public uint Id; public string Name; public readonly List<NoteEdge> Edges = new List<NoteEdge>(); public int Held = -1; public double HeldAt, LastAt = double.NegativeInfinity; public int LastPitch = -1; }
 
         private readonly Dictionary<uint, Track> tracks = new Dictionary<uint, Track>();
-        private long start, lastPacket, processed;
+        private long start, lastPacket, lastNotes;
+        private int processed;
+        private double packetBase;
+        public long Start { get { return start; } }
+        // Notes have arrived recently, as opposed to a band standing ready in silence.
+        public bool Sounding { get { return Key != null && Environment.TickCount64 - lastNotes < NewSongMs; } }
         public object Key { get; private set; }
         public object RoutingKey { get; private set; }
         private long routingAt;
@@ -27,17 +32,29 @@ namespace EnsembleLights {
             Moved = false;
             bool changed = false;
             foreach (var p in listener.Recent()) {
-                if (p.At <= processed) continue;
-                processed = p.At;
+                if (p.Number <= processed) continue;
+                processed = p.Number;
                 if (p.Performers.Count == 0) continue;
                 // A band member's own client keeps using its MidiBard song and host settings.
                 if (localId != 0 && p.Performers.Any(f => f.Id == localId)) { Reset(); return false; }
-                if (Key == null || p.At - lastPacket > EndAfterMs) { Reset(); Key = new object(); RoutingKey = new object(); start = p.At; routingAt = p.At; }
+                // With several bands around, stay with one of them and change only to a clearly nearer one.
+                if (tracks.Count > 0 && !p.Performers.Any(f => tracks.ContainsKey(f.Id))) {
+                    if (Distance(objects, p.Performers.Select(f => f.Id)) + 3 < Distance(objects, tracks.Keys)) Reset(); else continue;
+                }
+                bool notes = p.Performers.Any(f => f.Notes.Any(v => v < 254));
+                // Notes after a long silence are the next song.
+                if (notes && Key != null && p.At - lastNotes > NewSongMs) Reset();
+                if (notes) lastNotes = p.At;
+                if (Key == null || p.At - lastPacket > EndAfterMs) { Reset(); Key = new object(); RoutingKey = new object(); start = p.At; routingAt = p.At; packetBase = -1e9; }
+                // Packets cover three seconds each. Follow that pace instead of the jitter of their arrival.
+                double arrived = p.At - start, late = arrived - (packetBase + PacketMs);
+                if (Math.Abs(late) < 400) packetBase += PacketMs + late * .1;
+                else if (Math.Abs(arrived - packetBase) >= 600) packetBase = arrived;
                 lastPacket = p.At;
                 foreach (var f in p.Performers) {
                     Track t;
                     if (!tracks.TryGetValue(f.Id, out t)) { t = new Track { Id = f.Id }; tracks[f.Id] = t; RoutingKey = new object(); routingAt = p.At; }
-                    double baseMs = p.At - start + offsetMs;
+                    double baseMs = packetBase;
                     for (int s = 0; s < PerformanceListener.Steps; s++) {
                         int v = f.Notes[s];
                         double at = Math.Max(baseMs + s * SlotMs, t.Edges.Count > 0 ? t.Edges[t.Edges.Count - 1].Ms + 1 : 0);
@@ -55,12 +72,19 @@ namespace EnsembleLights {
                 changed = true;
             }
             if (Key == null) return false;
-            if (now - lastPacket > EndAfterMs) { Reset(); return false; }
-            Clock = now - start;
+            if (now - lastPacket > EndAfterMs + Math.Max(0, offsetMs)) { Reset(); return false; }
+            // The offset is how long after its notes arrive the game plays them.
+            Clock = now - start - offsetMs;
             // Re-read the band's roles every 15 s as more of the music has been heard.
             if (now - routingAt > 15000) { RoutingKey = new object(); routingAt = now; }
             if (changed) Rebuild(objects);
             return Parts.Length > 0;
+        }
+
+        private static float Distance(IObjectTable objects, IEnumerable<uint> ids) {
+            var me = objects.LocalPlayer; float sum = 0; int n = 0;
+            if (me != null) foreach (var id in ids) { var o = objects.SearchByEntityId(id); if (o != null) { sum += Vector3.Distance(o.Position, me.Position); n++; } }
+            return n == 0 ? 1e6f : sum / n;
         }
 
         private static void Release(Track t, double at) {
@@ -90,7 +114,7 @@ namespace EnsembleLights {
             }
         }
 
-        public void Reset() { tracks.Clear(); Parts = new Part[0]; Party.Clear(); Key = null; Clock = -1; }
+        public void Reset() { tracks.Clear(); Parts = new Part[0]; Party.Clear(); Key = null; Clock = -1; Center = Vector3.Zero; }
         public int Performers { get { return Parts.Length; } }
     }
 }

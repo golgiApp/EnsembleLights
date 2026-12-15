@@ -31,6 +31,8 @@ namespace EnsembleLights {
             bool visible = ImGui.Begin("Ensemble Lights", ref open, ImGuiWindowFlags.None);
             try {
                 if (!visible) return;
+                ModeChooser();
+                if (watching) { WatchScreen(); return; }
                 if (!host) {
                     ImGui.TextWrapped("This client is not running the lights. " + (hostName.Length > 0 ? hostName + "'s client is." : "") + " Only the light host draws the rig, so the other clients in the band stay fast.");
                     HostChooser();
@@ -45,6 +47,66 @@ namespace EnsembleLights {
                     ImGui.EndTabBar();
                 }
             } finally { ImGui.End(); }
+        }
+
+        // The first thing in the window: are you in the audience or in the band?
+        private void ModeChooser() {
+            float w = Math.Min(220, ImGui.GetContentRegionAvail().X / 2 - 6);
+            if (BigPick("I'm watching a band", watching, w)) SetMode("watch");
+            ImGui.SameLine();
+            if (BigPick("I'm in the band", !watching, w)) SetMode("perform");
+            ImGui.Separator();
+        }
+        private static bool BigPick(string label, bool active, float width) {
+            if (active) ImGui.PushStyleColor(ImGuiCol.Button, Accent);
+            bool clicked = ImGui.Button(label, new Vector2(width, 34));
+            if (active) ImGui.PopStyleColor(1);
+            return clicked && !active;
+        }
+        private void SetMode(string mode) {
+            if (localName.Length == 0) return;
+            if (testing) Test(false);
+            if (preferences.Modes == null) preferences.Modes = new Dictionary<string, string>();
+            preferences.Modes[localName] = mode; placed = false; notice = null; nextHostCheck = 0; userOpened = true; audience.Reset(); Changed();
+        }
+
+        // ---- Audience: only what changes the viewer's own screen ----
+        private void WatchScreen() {
+            ImGui.TextWrapped(!preferences.AudienceMode && !testing ? "Lights are off." : testing && audience.Key == null ? "Showing a preview in front of you." : audience.Key != null ? status ?? "" : "No band is playing nearby. The lights appear when one starts playing.");
+            bool on = preferences.AudienceMode;
+            if (ImGui.Checkbox("Show the lights", ref on)) { preferences.AudienceMode = on; if (!on) audience.Reset(); Changed(); }
+            ImGui.SameLine(); if (Pick(testing ? "Stop preview" : "Preview", testing, false, "Show a sample light show in front of you.")) { placed = false; Test(!testing); notice = null; }
+
+            ImGui.Separator();
+            ImGui.TextUnformatted("Match the lights to the music");
+            ImGui.TextWrapped("Press this before the band starts a song, then wait for the song to begin. You only need to do it once, unless the lights seem off later. Your other game sounds go quiet for up to 25 seconds while it listens.");
+            if (ImGui.Button(audienceCalibration != null ? "Cancel" : preferences.AudienceCalibrated ? "Match again" : "Match to the music", Vector2.Zero)) {
+                if (!preferences.AudienceMode) { preferences.AudienceMode = true; Changed(); }
+                ToggleAudienceCalibration();
+            }
+            if (audienceCalibration != null) ImGui.TextWrapped(audienceCalibration.Status);
+            else if (notice != null) ImGui.TextWrapped(notice);
+            ImGui.TextUnformatted("By hand:");
+            ImGui.SameLine(); if (ImGui.Button("Lights are too early", Vector2.Zero)) { preferences.AudienceOffsetMs = Math.Min(HostDelay.MaxMs, preferences.AudienceOffsetMs + 50); Changed(); }
+            ImGui.SameLine(); if (ImGui.Button("Lights are too late", Vector2.Zero)) { preferences.AudienceOffsetMs = Math.Max(-1000, preferences.AudienceOffsetMs - 50); Changed(); }
+            ImGui.SameLine(); ImGui.TextUnformatted((int)preferences.AudienceOffsetMs + " ms");
+
+            ImGui.Separator();
+            ImGui.TextUnformatted("Your view (changes only your own screen)");
+            var v = preferences.Watch;
+            if (ImGui.SliderFloat("Size", ref v.Size, .3f, 2.5f, "%.2f", ImGuiSliderFlags.None)) Changed();
+            if (ImGui.SliderFloat("Brightness", ref v.Brightness, .2f, 2.5f, "%.2f", ImGuiSliderFlags.None)) Changed();
+            AmountOptions(v);
+            if (listener.Error != null) ImGui.TextWrapped(listener.Error);
+            if (view.Error != null) ImGui.TextWrapped(view.Error);
+        }
+        private void AmountOptions(ViewOptions v) {
+            ImGui.TextUnformatted("Amount of lights");
+            string[] names = { "Small", "Medium", "Full" };
+            for (int i = 0; i < 3; i++) { ImGui.SameLine(); if (ImGui.RadioButton(names[i] + "##amount", v.Rows == i + 1)) { v.Rows = i + 1; Changed(); } }
+            Tip("Small is one row of trusses, medium two, full three.");
+            if (ImGui.Checkbox("Show trusses", ref v.Trusses)) Changed();
+            ImGui.SameLine(); if (ImGui.Checkbox("Hide lights that are off", ref v.HideUnlit)) Changed();
         }
 
         private void Header() {
@@ -89,7 +151,10 @@ namespace EnsembleLights {
             ImGui.TextUnformatted("Lights run on:");
             string current = preferences.Host ?? "";
             if (ImGui.RadioButton("The party leader's client" + (current.Length == 0 && hostName.Length > 0 ? "  (" + hostName + ")" : ""), current.Length == 0)) { preferences.Host = ""; Changed(); }
-            foreach (var name in members) {
+            var names = new List<string>(members);
+            if (localName.Length > 0 && !names.Contains(localName)) names.Insert(0, localName);
+            if (current.Length > 0 && current != "*" && !names.Contains(current)) names.Add(current);
+            foreach (var name in names) {
                 if (ImGui.RadioButton(name + (name == localName ? "  (this client)" : "") + "##host", current == name)) { preferences.Host = name; Changed(); }
             }
             if (ImGui.RadioButton("Every client (each draws its own copy)", current == "*")) { preferences.Host = "*"; Changed(); }
@@ -340,14 +405,11 @@ namespace EnsembleLights {
         private void SetupTab() {
             float size = preferences.Size;
             if (ImGui.SliderFloat("Rig size", ref size, .3f, 2.5f, "%.2f", ImGuiSliderFlags.None)) { preferences.Size = size; Changed(); }
+            AmountOptions(preferences.Stage);
             ImGui.TextWrapped("Stand where the band plays, facing the audience, and press Place rig here. Turn 180 flips it and is remembered for automatic placement. The rig follows MidiBard on its own: load a song and start the ensemble.");
             ImGui.Separator();
-            bool aud = preferences.AudienceMode;
-            if (ImGui.Checkbox("Audience mode: show lights for any band playing nearby", ref aud)) { preferences.AudienceMode = aud; Changed(); }
-            float off = preferences.AudienceOffsetMs;
-            if (ImGui.SliderFloat("Audience timing (ms)", ref off, -1000, 1000, "%.0f", ImGuiSliderFlags.None)) { preferences.AudienceOffsetMs = off; Changed(); }
             HostChooser();
-            ImGui.TextWrapped("Band clients draw the rig only on the host's screen. Anyone else with Ensemble Lights who stands near a band sees the lights automatically, driven by the notes their own game plays.");
+            ImGui.TextWrapped("Band clients draw the rig only on the host's screen. Audience members with Ensemble Lights see an automatic show driven by the same notes, and cannot change anything here.");
             float delay = preferences.LightDelayMs;
             if (ImGui.SliderFloat("Light delay (ms)", ref delay, 0, HostDelay.MaxMs, "%.0f", ImGuiSliderFlags.None)) { preferences.LightDelayMs = delay; Changed(); }
             ImGui.Separator();

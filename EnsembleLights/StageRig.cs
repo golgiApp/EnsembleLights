@@ -22,6 +22,9 @@ namespace EnsembleLights {
         public BarMode BarMode;
         public HashSet<int> Disabled = new HashSet<int>();
         public float Brightness = 1.3f, Reach = 1.25f;
+        // Truss rows in use, from the lowest up.
+        public int Rows = Design.Rows;
+        public bool Trusses = true, HideUnlit;
     }
 
     // Geometry is expressed in stage-local metres. +Z faces the audience, +X is audience right.
@@ -317,12 +320,18 @@ namespace EnsembleLights {
             }
             for (int id = 0; id < Design.FixtureCount; id++) if (cue.Disabled.Contains(id)) LiveLevel[id] = 0;
 
+            int rows = Math.Max(1, Math.Min(Design.Rows, cue.Rows));
+            for (int row = rows; row < Design.Rows; row++) {
+                for (int key = 0; key < Design.Keys; key++) LiveLevel[Design.HeadId(row, key)] = 0;
+                for (int s = 0; s < Design.SticksPerRow; s++) LiveLevel[Design.BarId(row * Design.SticksPerRow + s)] = 0;
+            }
+
             var sticks = new Stick[Design.Sticks];
             for (int g = 0; g < Design.Sticks; g++) sticks[g] = StickAt(g);
 
             // 1. Light in the air, back rows first.
             if (live) {
-                for (int g = Design.Sticks - 1; g >= 0; g--) {
+                for (int g = rows * Design.SticksPerRow - 1; g >= 0; g--) {
                     var st = sticks[g];
                     for (int h = 0; h < Design.HeadsPerStick; h++) {
                         int key = (g % Design.SticksPerRow) * Design.HeadsPerStick + h, id = Design.HeadId(st.Row, key);
@@ -361,19 +370,20 @@ namespace EnsembleLights {
             }
 
             // 2. Hardware, back to front: mother grid and hoists, then each row of sticks with its fixtures, then the deck.
-            for (int row = Design.Rows - 1; row >= 0; row--) {
+            for (int row = rows - 1; row >= 0; row--) {
                 float z = RowDepth[row], shade = .8f + .1f * (2 - row);
-                Truss(new Vector3(-7f, MotherHeight, z), new Vector3(7f, MotherHeight, z), Up * .2f, Front * .2f, 14, shade * .85f);
+                if (cue.Trusses) Truss(new Vector3(-7f, MotherHeight, z), new Vector3(7f, MotherHeight, z), Up * .2f, Front * .2f, 14, shade * .85f);
                 for (int s = 0; s < Design.SticksPerRow; s++) {
                     var st = sticks[row * Design.SticksPerRow + s];
-                    for (int e = -1; e <= 1; e += 2) {
+                    for (int e = -1; e <= 1 && cue.Trusses; e += 2) {
                         var end = st.Center + st.Along * (e * 1.2f);
                         Line(end + st.Normal * .15f, new Vector3(end.X, MotherHeight - .3f, z), Color(new Vector3(.25f, .26f, .28f), 1), .016f);
                         Box(new Vector3(end.X, MotherHeight - .3f, z), Right * .12f, Up * .1f, Front * .12f, Body * 1.3f);
                     }
-                    Truss(st.Center - st.Along * StickHalf, st.Center + st.Along * StickHalf, st.Normal * .15f, Front * .15f, 6, shade);
+                    if (cue.Trusses) Truss(st.Center - st.Along * StickHalf, st.Center + st.Along * StickHalf, st.Normal * .15f, Front * .15f, 6, shade);
                     for (int h = 0; h < Design.HeadsPerStick; h++) {
                         int key = s * Design.HeadsPerStick + h, id = Design.HeadId(row, key);
+                        if (cue.HideUnlit && LiveLevel[id] <= .03f) continue;
                         Vector3 basePoint, dir; HeadPose(st, h, fan, out basePoint, out dir);
                         HeadBody(basePoint, -st.Normal, st.Along, dir, LiveColor[id], LiveLevel[id], true, live && !cue.Disabled.Contains(id));
                     }
@@ -383,6 +393,7 @@ namespace EnsembleLights {
             }
             for (int i = 0; i < Design.Spots; i++) {
                 int id = Design.SpotId(i);
+                if (cue.HideUnlit && LiveLevel[id] <= .03f) continue;
                 Vector3 basePoint, dir; SpotPose(i, fan, out basePoint, out dir);
                 HeadBody(basePoint, Up, Right, dir, LiveColor[id], LiveLevel[id], false, live && !cue.Disabled.Contains(id));
             }
@@ -408,6 +419,11 @@ namespace EnsembleLights {
         }
         private void DrawBar(Stick st, Show show, bool live) {
             int id = Design.BarId(st.Index);
+            if (cue.HideUnlit) {
+                float top = LiveLevel[id];
+                if (live && !cue.Disabled.Contains(id)) for (int p = 0; p < Design.BarPixels; p++) top = Math.Max(top, PixelLevel(show, st.Index, p));
+                if (top <= .04f) return;
+            }
             Vector3 center, along, beam; BarPose(st, out center, out along, out beam);
             var tiltNormal = Vector3.Normalize(Vector3.Cross(beam, along));
             var face = Vector3.Normalize(Vector3.Cross(along, tiltNormal));
@@ -423,6 +439,7 @@ namespace EnsembleLights {
         }
         private void DrawBlock(Stick st, int s) {
             int id = Design.BlockId(s);
+            if (cue.HideUnlit && LiveLevel[id] <= .03f) return;
             var c = st.Center + st.Normal * .27f + Front * .05f;
             Box(c, st.Along * .34f, st.Normal * .11f, Front * .09f, Body);
             float v = LiveLevel[id];

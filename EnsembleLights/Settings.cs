@@ -2,6 +2,13 @@ using System.Collections.Generic;
 using System.Numerics;
 
 namespace EnsembleLights {
+    // How much of the rig to draw, and how.
+    internal sealed class ViewOptions {
+        public float Size = 1, Brightness = 1.3f;
+        public int Rows = 3;
+        public bool Trusses = true, HideUnlit;
+    }
+
     internal sealed class Preferences {
         public float Size = 1;
         public bool RigEnabled = true;
@@ -29,7 +36,14 @@ namespace EnsembleLights {
         public float Brightness = 1.3f, Reach = 1.25f;
         // Which client draws the rig: "" = the party leader's client, "*" = every client, otherwise a character name.
         public string Host = "";
-        // Audience mode: draw the show from the bard notes this game receives when near a band this client is not in.
+        // Character name -> "watch" or "perform". Without an entry, clients with MidiBard perform and others watch.
+        public Dictionary<string,string> Modes = new Dictionary<string,string>();
+        // Row count, trusses and unlit fixtures for the band's own rig (its size and brightness are above).
+        public ViewOptions Stage = new ViewOptions();
+        // Everything an audience member can change. None of it reaches the performers.
+        public ViewOptions Watch = new ViewOptions();
+        public bool Welcomed, AudienceCalibrated;
+        // Audience mode: draw the show from the bard notes this game receives.
         public bool AudienceMode = true;
         public float AudienceOffsetMs = 0;
         // MidiBard sends notes early to cover instrument and network lag; the lights wait this long so they land with the sound.
