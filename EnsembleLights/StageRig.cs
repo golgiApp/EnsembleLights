@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Numerics;
 
 namespace EnsembleLights {
+    // All points are stage-local metres; the view places them in the world.
     internal interface IStageView {
-        bool Project(Vector3 local, out Vector2 screen);
-        void Face(Vector2 a, Vector2 b, Vector2 c, uint color);
-        void Line(Vector2 a, Vector2 b, uint color, float width);
-        // A soft round glow in screen space, for lenses facing the audience.
-        void Glow(Vector2 center, float radius, uint color);
-        float PixelsPerMeter { get; }
+        Vector3 Eye { get; }
+        // How far behind the scenery a pixel may be and still show.
+        float Tolerance { get; set; }
+        // Width of one screen pixel at a point.
+        float PixelAt(Vector3 point);
+        void Face(Vector3 a, Vector3 b, Vector3 c, uint colorA, uint colorB, uint colorC);
     }
 
     // Everything the rig needs from the show and the operator for one frame.
@@ -24,7 +25,7 @@ namespace EnsembleLights {
     }
 
     // Geometry is expressed in stage-local metres. +Z faces the audience, +X is audience right.
-    // Back-face culling assumes a right-handed world, as FFXIV's is (map east +X, south +Z, up +Y).
+    // Faces are culled by their outward normal; the frame is right-handed, as FFXIV's world is.
     //
     // Layout, after Phish's touring rig: a high fixed mother grid, and under it twelve independent truss sticks on hoists
     // in three rows of four. Each stick carries three wash heads (the 3 x 12 chromatic grid, one row per octave, C to B
@@ -64,17 +65,20 @@ namespace EnsembleLights {
         private static float Clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
         // ---- primitives ----
+        private void Tri(Vector3 a, Vector3 b, Vector3 c, uint color) { view.Face(a, b, c, color, color, color); Faces++; }
+        // A flat ribbon turned toward the camera, never thinner than a pixel or so.
         private void Line(Vector3 a, Vector3 b, uint color, float metres) {
-            Vector2 p, q;
-            if (view.Project(a, out p) && view.Project(b, out q)) view.Line(p, q, color, Math.Max(1f, Math.Min(8f, metres * view.PixelsPerMeter)));
+            var side = Vector3.Cross(b - a, view.Eye - (a + b) * .5f);
+            if (side.LengthSquared() < 1e-10f) return;
+            side = Vector3.Normalize(side);
+            var sa = side * (.5f * Math.Max(metres, 1.3f * view.PixelAt(a)));
+            var sb = side * (.5f * Math.Max(metres, 1.3f * view.PixelAt(b)));
+            Tri(a - sa, a + sa, b + sb, color); Tri(a - sa, b + sb, b - sb, color);
         }
-        private void Tri(Vector2 a, Vector2 b, Vector2 c, uint color) { view.Face(a, b, c, color); Faces++; }
-        private static bool Away(Vector2 a, Vector2 b, Vector2 c) { return (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X) > 0; }
+        private bool Away(Vector3 point, Vector3 normal) { return Vector3.Dot(normal, view.Eye - point) <= 0; }
         private void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, uint color, bool cull) {
-            Vector2 p, q, r, s;
-            if (!view.Project(a, out p) || !view.Project(b, out q) || !view.Project(c, out r) || !view.Project(d, out s)) return;
-            if (cull && Away(p, q, r)) return;
-            Tri(p, q, r, color); Tri(p, r, s, color);
+            if (cull && Away(a, Vector3.Cross(b - a, d - a))) return;
+            Tri(a, b, c, color); Tri(a, c, d, color);
         }
         // x, y, z must be right-handed (x × y along z).
         private void Box(Vector3 center, Vector3 x, Vector3 y, Vector3 z, Vector3 color) {
@@ -100,26 +104,36 @@ namespace EnsembleLights {
         }
         private void Disc(Vector3 center, Vector3 x, Vector3 y, Vector3 color, float opacity, bool cull, int sides = 12) {
             if (opacity <= .004f) return;
-            Vector2 p, prev, side;
-            if (!view.Project(center, out p) || !view.Project(center + x, out prev)) return;
-            if (cull && view.Project(center + y, out side) && Away(p, prev, side)) return;
+            if (cull && Away(center, Vector3.Cross(x, y))) return;
             uint tint = Color(color, opacity);
+            var prev = center + x;
             for (int i = 1; i <= sides; i++) {
                 double a = i * 2 * Math.PI / sides;
-                Vector2 point;
-                if (!view.Project(center + x * (float)Math.Cos(a) + y * (float)Math.Sin(a), out point)) return;
-                Tri(p, prev, point, tint); prev = point;
+                var point = center + x * (float)Math.Cos(a) + y * (float)Math.Sin(a);
+                Tri(center, prev, point, tint); prev = point;
             }
         }
+        // A soft round glow turned toward the camera, fading to nothing at its edge.
         private void Glow(Vector3 center, Vector3 facing, float radius, Vector3 color, float level) {
             if (level <= .03f) return;
-            Vector2 p, q;
-            if (!view.Project(center, out p) || !view.Project(center + Up * radius, out q)) return;
-            float r = Vector2.Distance(p, q);
-            if (r < .5f) return;
+            var toEye = view.Eye - center;
+            if (toEye.LengthSquared() < .01f) return;
+            toEye = Vector3.Normalize(toEye);
+            var x = Vector3.Cross(Up, toEye);
+            x = x.LengthSquared() < .0025f ? Right : Vector3.Normalize(x);
+            var y = Vector3.Cross(toEye, x);
             // Brighter when the lens points toward the audience side of the stage.
             float facingAudience = .35f + .65f * Math.Max(0, Vector3.Dot(Vector3.Normalize(facing), Front));
-            view.Glow(p, r * (2.2f + 2.5f * level), Color(Vector3.Lerp(color, Vector3.One, .35f), Math.Min(1, level * facingAudience * .55f * cue.Brightness)));
+            radius *= 2.2f + 2.5f * level;
+            var rgb = Vector3.Lerp(color, Vector3.One, .35f);
+            uint middle = Color(rgb, Math.Min(1, level * facingAudience * .8f * cue.Brightness)), edge = Color(rgb, 0);
+            const int sides = 14;
+            var prev = center + x * radius;
+            for (int i = 1; i <= sides; i++) {
+                double a = i * 2 * Math.PI / sides;
+                var point = center + (x * (float)Math.Cos(a) + y * (float)Math.Sin(a)) * radius;
+                view.Face(center, prev, point, middle, edge, edge); Faces++; prev = point;
+            }
         }
         private void Truss(Vector3 a, Vector3 b, Vector3 u, Vector3 v, int bays, float shade) {
             uint rail = Color(Steel * shade, 1), brace = Color(Steel * (.72f * shade), 1);
@@ -322,7 +336,10 @@ namespace EnsembleLights {
                         Shaft(lens, dir, length, .14f, .75f + .35f * fan, LiveColor[id], level, 6, 3, true);
                         if (length < full) {
                             var floor = lens + dir * length;
+                            // Pools of light lie on the ground, which is rarely perfectly flat.
+                            float tolerance = view.Tolerance; view.Tolerance = .4f;
                             Disc(new Vector3(floor.X, .03f, floor.Z), Front * .55f, Right * .55f, LiveColor[id], level * .08f * cue.Brightness, false, 12);
+                            view.Tolerance = tolerance;
                         }
                     }
                     int bar = Design.BarId(g);

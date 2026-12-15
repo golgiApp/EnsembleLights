@@ -351,7 +351,8 @@ namespace EnsembleLights {
             float delay = preferences.LightDelayMs;
             if (ImGui.SliderFloat("Light delay (ms)", ref delay, 0, HostDelay.MaxMs, "%.0f", ImGuiSliderFlags.None)) { preferences.LightDelayMs = delay; Changed(); }
             ImGui.Separator();
-            ImGui.TextUnformatted(string.Format(CultureInfo.InvariantCulture, "Rig cost {0:0.00} ms per frame  |  {1} triangles  |  {2:0} fps  |  projection {3}", cost, faces, fps, view.Fast ? "fast" : "exact (camera inside rig)"));
+            ImGui.TextUnformatted(string.Format(CultureInfo.InvariantCulture, "Rig cost {0:0.00} ms per frame  |  {1} triangles  |  {2:0} fps", cost, faces, fps));
+            if (view.Error != null) ImGui.TextWrapped(view.Error);
             ImGui.TextWrapped("Commands: /elights opens this window. place, turn, test, auto, show, hide, size <0.3-2.5>, map <channel> <notes|wash|bars|spots|flash|none>.");
         }
     }

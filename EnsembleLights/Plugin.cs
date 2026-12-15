@@ -60,7 +60,7 @@ namespace EnsembleLights {
 
         public Plugin(IDalamudPluginInterface api, ICommandManager commands, IPartyList party, IGameGui gui, IObjectTable objects, IClientState client, IGameConfig gameConfig, IFramework framework, IGameInteropProvider interop) {
             this.gameConfig=gameConfig; this.framework=framework; listener=new PerformanceListener(interop);
-            this.objects=objects; this.client=client; this.gui=gui; view=new StageView(gui); rig=new StageRig(view);
+            this.objects=objects; this.client=client; this.gui=gui; view=new StageView(api); rig=new StageRig(view);
             this.api = api; this.commands = commands; this.party = party;
             settingsPath = Path.Combine(api.ConfigDirectory.FullName, "routing.json");
             try { preferences = JsonConvert.DeserializeObject<Preferences>(File.ReadAllText(settingsPath)) ?? new Preferences(); }
@@ -294,7 +294,7 @@ namespace EnsembleLights {
             bool drawn=false;
             if(preferences.RigEnabled && placed && player!=null && Vector3.DistanceSquared(center,player.Position)<3600){
                 view.Begin(center,yaw,preferences.Size);
-                rig.Draw(show,cue,songClock,seconds);
+                try{ rig.Draw(show,cue,songClock,seconds); }finally{ view.End(); }
                 drawn=true; faces=rig.Faces;
             }
             double ms=(Stopwatch.GetTimestamp()-started)*1000.0/Stopwatch.Frequency;
@@ -312,7 +312,7 @@ namespace EnsembleLights {
             if (dirty) Save();
             api.UiBuilder.Draw -= Draw;
             api.UiBuilder.OpenMainUi -= OpenMonitor;
-            commands.RemoveHandler("/elights");
+            commands.RemoveHandler("/elights"); view.Dispose();
         }
     }
 }

@@ -1,57 +1,65 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Plugin.Services;
+using Dalamud.Plugin;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using Pictomancy;
 
 namespace EnsembleLights {
-    internal sealed class StageView : IStageView {
-        private readonly IGameGui gui;
-        private readonly Projector projector = new Projector();
-        private readonly Dictionary<Vector3,Vector2> exactCache = new Dictionary<Vector3,Vector2>(8192);
-        private ImDrawListPtr list;
+    // Draws the rig in the game world. Pictomancy compares every pixel with the game's own depth buffer, so characters,
+    // walls and props that stand in front of the rig hide it. Everything is submitted as triangles because Pictomancy
+    // keeps the order of triangles, and the rig relies on back-to-front order for its own parts.
+    internal sealed class StageView : IStageView, IDisposable {
+        private const int MaxTriangles = 60000;
+        private readonly PctContext context;
+        private PctDrawList list;
         private Vector3 origin, right, forward;
-        private float scale;
-        public float PixelsPerMeter { get; private set; }
-        public bool Fast { get { return projector.Valid; } }
-        public StageView(IGameGui gui) { this.gui=gui; }
+        private float scale, pixel;
+        public readonly string Error;
+        public Vector3 Eye { get; private set; }
+        public float Tolerance { get; set; }
 
-        private bool Exact(Vector3 point,out Vector2 projected) {
-            bool inside;
-            var world=origin+right*point.X+forward*point.Z+Vector3.UnitY*point.Y*scale;
-            return gui.WorldToScreen(world,out projected,out inside);
+        public StageView(IDalamudPluginInterface api) {
+            try {
+                context = PctService.Initialize(api, new PctOptions {
+                    EnableVfxRenderer = false, MaxTriangleVertices = MaxTriangles * 3,
+                    MaxFans = 16, MaxStrokeSegments = 64, MaxClipZones = 16, MaxSpheres = 16, MaxImages = 16, MaxSprites = 16
+                });
+            } catch (Exception e) { Error = "World drawing could not start: " + e.Message; }
         }
-        public void Begin(Vector3 center,float yaw,float size) {
-            exactCache.Clear(); origin=center;
-            float sin=(float)Math.Sin(yaw), cos=(float)Math.Cos(yaw);
-            forward=new Vector3(sin,0,cos)*size; right=new Vector3(cos,0,-sin)*size;
-            scale=size; list=ImGui.GetBackgroundDrawList();
-            projector.Calibrate(Exact);
-            // Line widths are given in metres; measure the screen size of one metre at the middle of the rig.
-            Vector2 a,b;
-            PixelsPerMeter = Project(new Vector3(-.5f,4,-2.5f),out a) && Project(new Vector3(.5f,4,-2.5f),out b) ? Vector2.Distance(a,b) : 0;
+
+        private Vector3 World(Vector3 p) { return origin + right * p.X + forward * p.Z + Vector3.UnitY * (p.Y * scale); }
+
+        // Always pair with End, also when nothing can be drawn this frame.
+        public void Begin(Vector3 center, float yaw, float size) {
+            origin = center; scale = size; Tolerance = .05f;
+            float sin = (float)Math.Sin(yaw), cos = (float)Math.Cos(yaw);
+            forward = new Vector3(sin, 0, cos) * size; right = new Vector3(cos, 0, -sin) * size;
+            list = null;
+            if (context == null || !ReadCamera()) return;
+            list = PctService.Draw(ImGui.GetBackgroundDrawList(), new PctDrawHints { DrawInCutscene = true });
         }
-        public bool Project(Vector3 point,out Vector2 projected) {
-            if(projector.Valid) return projector.Project(point,out projected);
-            // Fallback when the camera is inside or behind the rig: exact game projection, cached per frame.
-            if(!exactCache.TryGetValue(point,out projected)){
-                if(!Exact(point,out projected)) projected=new Vector2(float.NaN);
-                exactCache[point]=projected;
-            }
-            return !float.IsNaN(projected.X);
+        public void End() { var l = list; list = null; if (l != null) l.Dispose(); }
+
+        private unsafe bool ReadCamera() {
+            var control = Control.Instance();
+            var camera = control == null ? null : control->CameraManager.GetActiveCamera();
+            var render = camera == null ? null : camera->SceneCamera.RenderCamera;
+            if (render == null) return false;
+            Vector3 eye = render->Origin;
+            var d = eye - origin;
+            Eye = new Vector3(Vector3.Dot(d, right), d.Y * scale, Vector3.Dot(d, forward)) / (scale * scale);
+            // Size of one screen pixel, in stage metres, one stage metre away from the camera.
+            float m22 = Math.Abs(render->ProjectionMatrix.M22), height = ImGui.GetIO().DisplaySize.Y;
+            pixel = m22 > 0 && height > 0 ? 2 / (m22 * height) : .001f;
+            return true;
         }
-        public void Face(Vector2 a,Vector2 b,Vector2 c,uint color) {
-            if((b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X)<0)list.AddTriangleFilled(a,c,b,color);
-            else list.AddTriangleFilled(a,b,c,color);
+
+        public float PixelAt(Vector3 point) { return Vector3.Distance(point, Eye) * pixel; }
+        public void Face(Vector3 a, Vector3 b, Vector3 c, uint colorA, uint colorB, uint colorC) {
+            if (list == null) return;
+            list.AddTriangleFilled(World(a), World(b), World(c), colorA, colorB, colorC, new PctDxParams { OccludedAlpha = 0, OcclusionTolerance = Tolerance });
         }
-        public void Line(Vector2 a,Vector2 b,uint color,float width){ list.AddLine(a,b,color,width); }
-        public void Glow(Vector2 center,float radius,uint color){
-            // Three stacked discs approximate a soft falloff without additive blending.
-            uint alpha=color>>24, rgb=color&0xFFFFFFu;
-            for(int i=0;i<3;i++){
-                float f=1-i*.32f;
-                list.AddCircleFilled(center,radius*f,rgb|(uint)(alpha*(.35f+i*.25f))<<24,18);
-            }
-        }
+        public void Dispose() { End(); if (context != null) context.Dispose(); }
     }
 }

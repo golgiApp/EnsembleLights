@@ -12,6 +12,9 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
+## New in 0.5.7: drawn in the world
+The rig now uses the game's depth information. Characters, walls and props in front of the rig hide it, and it also sits behind the game UI. Drawing uses [Pictomancy](https://github.com/sourpuh/ffxiv_pictomancy).
+
 ## New in 0.5.5: audience mode
 When a band plays near you, the rig appears around the performers and follows the notes your game receives from them.
 
@@ -34,7 +37,7 @@ On a match, the delay is stored with the rig settings for subsequent songs. Canc
 ## New in 0.5.1
 - **No more constant spinning.** The bars no longer "unwind" after a spin. The auto show never spins them; Spin is now a manual button only. Ripple and Wave move more slowly. Otherwise the bars hold a position and change only when the section changes.
 - **Light delay.** MidiBard sends notes early to make up for instrument and network lag, so the lights ran ahead of the sound at the start and finished before it. They now wait for the *Light delay*, which defaults to 300 ms, and play out the end of the song. Use the -50 / -10 / +10 / +50 buttons under the header while the band plays until the flash blocks land on the snare you hear: lights early → add delay, lights late → take it away. The delay is saved.
-- **One client runs the lights.** By default only the party leader's client draws the rig and opens the monitor, so the other clients stay quiet and fast. On the **Setup** tab, choose a specific party member, or *every client*. All clients share the setting, so you can change it from any client with `/elights`. The rig is drawn only on that client's screen. Other players never see it, so stream or record the host client to share the show.
+- **One client runs the lights.** By default only the party leader's client draws the rig and opens the monitor, so the other clients stay quiet and fast. On the **Setup** tab, choose a specific party member, or *every client*. All clients share the setting, so you can change it from any client with `/elights`. The other band clients don't draw it. Anyone outside the band who has Ensemble Lights sees the lights through audience mode.
 ## First in-game check (no band needed)
 1. Stand where the band plays, facing the audience, and type `/elights test`. A synthetic seven-part band (piano, guitar, flute, kick, snare, bass, trumpet) plays a 32-second loop. In its second half (bars 8–15) the horn, bass and lead play the same syncopated riff, which should set off the **unison** flashes.
 2. Type `/elights` to open the monitor. On the **Stage** tab, click a few heads to switch them off, then click the shape buttons (V, X, Smile…) and watch the trusses move. On the **Colours** tab, click the looks.
@@ -96,4 +99,4 @@ Stop, seek and song change clear all lighting state and send the trusses home. T
 - `map <channel> <targets…|none>`
 
 ## Limits
-The rig is drawn locally through Dalamud's overlay. It shows over scenery and characters, doesn't relight materials or cast shadows, and is visible only on the controller's screen and in captures that include overlays. The ZuneBard reader is unchanged from 0.3 and was checked against ZuneBard 1.15.0.193; it uses internal members that a beta update may change.
+Each client draws its own rig. It doesn't relight the scenery or cast shadows. The ZuneBard reader is unchanged from 0.3 and was checked against ZuneBard 1.15.0.193; it uses internal members that a beta update may change.
