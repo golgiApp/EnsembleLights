@@ -25,7 +25,10 @@ namespace EnsembleLights {
         private readonly IGameGui gui;
         private readonly StageView view;
         private readonly StageRig rig;
-        private readonly Show show = new Show();
+        private readonly Show show = new Show(), calmShow = new Show();
+        // What the lights and the rig map display.
+        private Show Lit { get { return preferences.CalmMode ? calmShow : show; } }
+        private bool warned;
         private readonly Router router = new Router();
         private readonly Cue cue = new Cue();
         private Vector3 center;
@@ -151,7 +154,7 @@ namespace EnsembleLights {
 
         // Colours crossfade toward the chosen look over about half a second.
         private Look Blend(Look target, float seconds) {
-            float k = 1 - (float)Math.Exp(-seconds / .25f);
+            float k = 1 - (float)Math.Exp(-seconds / (preferences.CalmMode ? 2.5f : .25f));
             shown.Notes = Vector3.Lerp(shown.Notes, target.Notes, k); shown.Wash = Vector3.Lerp(shown.Wash, target.Wash, k);
             shown.Bars = Vector3.Lerp(shown.Bars, target.Bars, k); shown.Spots = Vector3.Lerp(shown.Spots, target.Spots, k);
             shown.Flash = Vector3.Lerp(shown.Flash, target.Flash, k); shown.ByNote = target.ByNote; shown.Name = target.Name;
@@ -308,7 +311,9 @@ namespace EnsembleLights {
             // The band's light host opens the controls by itself; an audience member sees the window once, the first time.
             if(!watching && !monitorShown && player!=null){ monitorShown=true; open=true; }
             if(watching && !preferences.Welcomed && player!=null){ preferences.Welcomed=true; Changed(); open=true; }
-            bool wanted = watching ? preferences.AudienceMode || testing : preferences.RigEnabled;
+            // Nothing is drawn until the flashing lights warning has been answered.
+            if(!preferences.FlashWarningAnswered && !warned && player!=null){ warned=true; open=true; }
+            bool wanted = preferences.FlashWarningAnswered && (watching ? preferences.AudienceMode || testing : preferences.RigEnabled);
             if(!wanted && !open)return;
             hostSample = s;
             if(player==null || territory!=client.TerritoryType)placed=false;
@@ -350,6 +355,7 @@ namespace EnsembleLights {
             // With fewer rows, every octave shares the rows that are left so no note goes missing.
             show.AllOctaves = p.AllOctaves || options.Rows<Design.Rows; show.UnisonMin = p.UnisonParts; show.IgnorePulse = p.IgnorePulse;
             show.Update(key, parts, router.Targets, activeParty, songClock);
+            calmShow.Soften(show, seconds);
             cue.Look = Blend(p.AutoLook ? Design.Looks[show.AutoLook] : p.CurrentLook(), seconds);
             cue.Formation = p.AutoFormation ? show.AutoFormation : (Formation)p.Formation;
             cue.BarMode = p.AutoBars ? show.AutoBarMode : (BarMode)p.BarMode;
@@ -357,12 +363,17 @@ namespace EnsembleLights {
             cue.TrussSpeed = Math.Max(.1f, Math.Min(4, p.TrussSpeed));
             cue.Rows = options.Rows; cue.Trusses = options.Trusses; cue.HideUnlit = options.HideUnlit;
             cue.Disabled = p.Disabled; cue.Brightness = watching ? options.Brightness : p.Brightness; cue.Reach = p.Reach;
+            cue.Calm = preferences.CalmMode;
+            if(cue.Calm){
+                cue.Brightness = Math.Min(cue.Brightness, 1.3f)*.6f; cue.TrussSpeed = Math.Min(cue.TrussSpeed, 1)*.2f;
+                if(cue.BarMode==BarMode.Spin) cue.BarMode=BarMode.Sheet;
+            }
             bool drawn=false;
             if(wanted && placed && player!=null && Vector3.DistanceSquared(center,player.Position)<3600){
                 // The game hides its UI with Scroll Lock, in group pose and in cutscenes.
                 bool uiShown=!gui.GameUiHidden && !client.IsGPosing && !condition[ConditionFlag.OccupiedInCutSceneEvent] && !condition[ConditionFlag.WatchingCutscene] && !condition[ConditionFlag.WatchingCutscene78];
                 view.Begin(center,yaw,watching ? options.Size : preferences.Size,uiShown);
-                try{ rig.Draw(show,cue,songClock,seconds); }finally{ view.End(); }
+                try{ rig.Draw(Lit,cue,cue.Calm ? Math.Max(0,songClock) : songClock,seconds); }finally{ view.End(); }
                 drawn=true; faces=rig.Faces;
             }
             double ms=(Stopwatch.GetTimestamp()-started)*1000.0/Stopwatch.Frequency;

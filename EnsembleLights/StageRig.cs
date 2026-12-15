@@ -24,7 +24,7 @@ namespace EnsembleLights {
         public float Brightness = 1.3f, Reach = 1.25f;
         // Truss rows in use, from the lowest up.
         public int Rows = Design.Rows;
-        public bool Trusses = true, HideUnlit;
+        public bool Trusses = true, HideUnlit, Calm;
     }
 
     // Geometry is expressed in stage-local metres. +Z faces the audience, +X is audience right.
@@ -270,9 +270,9 @@ namespace EnsembleLights {
                     // Come back from a spin by the short way round: at most half a turn.
                     float d = (barTilt[g] - tilt) % (2 * (float)Math.PI);
                     if (d > Math.PI) d -= 2 * (float)Math.PI; else if (d < -Math.PI) d += 2 * (float)Math.PI;
-                    barTilt[g] = Toward(tilt + d, tilt, 3f * seconds);
+                    barTilt[g] = Toward(tilt + d, tilt, (cue.Calm ? .25f : 3f) * seconds);
                 }
-                barPan[g] = Toward(barPan[g], pan, 3f * seconds);
+                barPan[g] = Toward(barPan[g], pan, (cue.Calm ? .25f : 3f) * seconds);
             }
         }
 
@@ -285,8 +285,8 @@ namespace EnsembleLights {
             bool live = clock >= 0;
             var look = cue.Look;
             if (!cue.MotionPaused) {
-                phase += seconds * (.15f + .6f * show.Ensemble);
-                MotionFan = Toward(MotionFan, show.Fan, 2f * seconds);
+                phase += seconds * (cue.Calm ? .06f + .1f * show.Ensemble : .15f + .6f * show.Ensemble);
+                MotionFan = Toward(MotionFan, show.Fan, (cue.Calm ? .1f : 2f) * seconds);
                 Move(cue.Formation, cue.BarMode, MotionFan, seconds, live);
             }
             float fan = MotionFan, reach = cue.Reach;

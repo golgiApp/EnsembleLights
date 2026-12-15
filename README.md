@@ -1,5 +1,7 @@
 # Ensemble Lights
 
+**Warning: flashing lights.** The light show has flashing lights, quick changes in brightness and moving beams, which can cause seizures in people with photosensitive epilepsy. No lights are shown until you answer the warning in game. Calm mode takes out the flashes and makes the lights dimmer and slower. It lowers the risk but cannot remove it.
+
 ## Install
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste `https://raw.githubusercontent.com/golgiApp/EnsembleLights/master/repo.json`, tick **Enabled**, and click the **+** button. Then click **Save**.
@@ -11,6 +13,11 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
+
+## New in 0.5.11
+- Flashing lights warning before any lights are shown, and a calm mode.
+- **Show note names** under the rig map switches the note names on or off.
+- Names and titles no longer cut holes in the rig when 3D Resolution Scaling is below 100. The lights pass over them.
 
 ## New in 0.5.10
 - The rig stays in place while the camera moves. In 0.5.9 it was shown one frame late.

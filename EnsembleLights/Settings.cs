@@ -43,6 +43,12 @@ namespace EnsembleLights {
         // Everything an audience member can change. None of it reaches the performers.
         public ViewOptions Watch = new ViewOptions();
         public bool Welcomed, AudienceCalibrated;
+        // No lights are drawn until the flashing lights warning has been answered.
+        public bool FlashWarningAnswered;
+        // No flashes, slow changes, less brightness, slow movement.
+        public bool CalmMode;
+        // Note names on the rig map.
+        public bool ShowNoteNames = true;
         // Audience mode: draw the show from the bard notes this game receives.
         public bool AudienceMode = true;
         public float AudienceOffsetMs = 0;

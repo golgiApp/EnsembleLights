@@ -34,6 +34,8 @@ namespace EnsembleLights {
             for (int i = 0; i < list.Count && i < entries.Length; i++) {
                 var addon = entries[i].Value;
                 if (addon == null || !addon->IsVisible || addon->RootNode == null) continue;
+                // Names and titles would punch holes all over the rig in a crowd, so the light passes over them.
+                if (addon->NameString == "NamePlate") continue;
                 var root = addon->RootNode;
                 if (!Shown(root)) continue;
                 // An ordinary window is solid: one rectangle covers it.

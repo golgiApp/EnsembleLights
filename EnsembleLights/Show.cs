@@ -63,6 +63,27 @@ namespace EnsembleLights {
             AutoFormation = Formation.Flat; AutoBarMode = BarMode.Sheet; AutoLook = 0;
         }
 
+        // ---- Calm mode ----
+        // Levels may change by at most this much per second, and never go above CalmCeiling.
+        public const float CalmRate = .4f, CalmCeiling = .6f;
+        private static float Ease(float value, float target, float dt, float rate) {
+            float step = rate * dt, d = target - value;
+            return Math.Abs(d) <= step ? target : value + Math.Sign(d) * step;
+        }
+        // Follows another show without its flashes: hits and flash blocks stay dark and everything else changes slowly.
+        public void Soften(Show s, float dt) {
+            dt = Math.Min(.1f, Math.Max(0, dt));
+            for (int i = 0; i < Note.Length; i++) { Note[i] = Ease(Note[i], s.Note[i] * CalmCeiling, dt, CalmRate); NotePitch[i] = s.NotePitch[i]; }
+            for (int i = 0; i < Pixel.Length; i++) Pixel[i] = Ease(Pixel[i], s.Pixel[i] * CalmCeiling * .7f, dt, CalmRate * .5f);
+            for (int i = 0; i < Spot.Length; i++) Spot[i] = Ease(Spot[i], s.Spot[i] * CalmCeiling * .7f, dt, CalmRate * .5f);
+            WashHold = Ease(WashHold, s.WashHold * CalmCeiling, dt, CalmRate);
+            BarHold = Ease(BarHold, s.BarHold * CalmCeiling, dt, CalmRate * .5f);
+            SpotHold = Ease(SpotHold, s.SpotHold * CalmCeiling, dt, CalmRate * .5f);
+            WashPulse = Flash = Hit = UnisonFlash = BigFlash = 0;
+            Fan = Ease(Fan, s.Fan, dt, .05f); Ensemble = Ease(Ensemble, s.Ensemble, dt, .1f); Unison = Ease(Unison, s.Unison, dt, CalmRate);
+            NoteBase = s.NoteBase;
+        }
+
         private static float Approach(float value, float target, float dt, float rise, float fall) {
             float tau = target > value ? rise : fall;
             return value + (target - value) * (1 - (float)Math.Exp(-dt / tau));

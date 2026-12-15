@@ -31,6 +31,7 @@ namespace EnsembleLights {
             bool visible = ImGui.Begin("Ensemble Lights", ref open, ImGuiWindowFlags.None);
             try {
                 if (!visible) return;
+                if (!preferences.FlashWarningAnswered && (watching || host)) { WarningScreen(); return; }
                 ModeChooser();
                 if (watching) { WatchScreen(); return; }
                 if (!host) {
@@ -47,6 +48,32 @@ namespace EnsembleLights {
                     ImGui.EndTabBar();
                 }
             } finally { ImGui.End(); }
+        }
+
+        // ---- Flashing lights warning: shown before any light is drawn ----
+        private void WarningScreen() {
+            ImGui.TextColored(U32(new Vector3(1, .75f, .3f), 1), "Warning: flashing lights");
+            ImGui.Spacing();
+            ImGui.TextWrapped("This light show has flashing lights, quick changes in brightness and moving beams. These can cause seizures in people with photosensitive epilepsy, including people who have never had one before.");
+            ImGui.Spacing();
+            ImGui.TextWrapped("Calm mode takes out the flashes and makes the lights dimmer and slower. It lowers the risk but cannot remove it. If you are photosensitive, the safest choice is to keep the lights off.");
+            ImGui.Spacing();
+            ImGui.TextWrapped("Stop watching if you feel dizzy or unwell, or notice changes in your vision.");
+            ImGui.Spacing();
+            float w = Math.Min(190, ImGui.GetContentRegionAvail().X / 3 - 8);
+            if (ImGui.Button("Use calm mode", new Vector2(w, 34))) AnswerWarning(true);
+            ImGui.SameLine(); if (ImGui.Button("Show full effects", new Vector2(w, 34))) AnswerWarning(false);
+            ImGui.SameLine(); if (ImGui.Button("Keep lights off", new Vector2(w, 34))) { if (testing) Test(false); open = false; }
+            ImGui.TextWrapped("You can switch calm mode on or off at any time in /elights.");
+        }
+        private void AnswerWarning(bool calm) { preferences.CalmMode = calm; preferences.FlashWarningAnswered = true; Save(); }
+        private void CalmOption() {
+            bool calm = preferences.CalmMode;
+            if (ImGui.Checkbox("Calm mode: no flashes, dimmer and slower lights", ref calm)) {
+                // Going back to the full effects shows the warning again.
+                if (calm) preferences.CalmMode = true; else preferences.FlashWarningAnswered = false;
+                Changed();
+            }
         }
 
         // The first thing in the window: are you in the audience or in the band?
@@ -76,6 +103,8 @@ namespace EnsembleLights {
             bool on = preferences.AudienceMode;
             if (ImGui.Checkbox("Show the lights", ref on)) { preferences.AudienceMode = on; if (!on) audience.Reset(); Changed(); }
             ImGui.SameLine(); if (Pick(testing ? "Stop preview" : "Preview", testing, false, "Show a sample light show in front of you.")) { placed = false; Test(!testing); notice = null; }
+
+            CalmOption();
 
             ImGui.Separator();
             ImGui.TextUnformatted("Match the lights to the music");
@@ -112,7 +141,7 @@ namespace EnsembleLights {
         private void Header() {
             ImGui.TextUnformatted((song == null ? "" : song + "  |  ") + (status ?? ""));
             // Live badges flash with the music.
-            if (songClock >= 0) {
+            if (songClock >= 0 && !preferences.CalmMode) {
                 ImGui.SameLine();
                 if (show.BigFlash > .05f) { ImGui.TextColored(U32(new Vector3(1, .95f, .7f), .4f + .6f * show.BigFlash), "  BIG FLASH"); ImGui.SameLine(); }
                 if (show.Unison > .05f) { ImGui.TextColored(U32(new Vector3(1, .5f, .9f), .3f + .7f * Math.Max(show.Unison * .5f, show.UnisonFlash)), "  UNISON x" + Math.Max(show.UnisonGroup, show.UnisonMin)); ImGui.SameLine(); }
@@ -128,6 +157,7 @@ namespace EnsembleLights {
             ImGui.SameLine(); if (Pick(testing ? "Stop test" : "Test pattern", testing, false, "Preview the rig using the built-in test song.")) Test(!testing);
             bool allAuto = preferences.AutoLook && preferences.AutoFormation && preferences.AutoBars;
             ImGui.SameLine(); if (Pick("Auto show", allAuto, false, "Toggle automatic formation, bar movement and colour selection together.")) { preferences.AutoLook = preferences.AutoFormation = preferences.AutoBars = !allAuto; Changed(); }
+            CalmOption();
             // Light delay: nudge until the flash blocks land on the snare you hear.
             ImGui.TextUnformatted("Light delay");
             ImGui.SameLine(); if (ImGui.Button("-50##delay", Vector2.Zero)) { preferences.LightDelayMs = Math.Max(0, preferences.LightDelayMs - 50); Changed(); }
@@ -188,7 +218,7 @@ namespace EnsembleLights {
                     int bar = Design.BarId(g);
                     bool barOff = preferences.Disabled.Contains(bar);
                     for (int p = 0; p < Design.BarPixels; p++) {
-                        float level = barOff ? 0 : Math.Min(1, show.Pixel[s * Design.BarPixels + p] + rig.LiveLevel[bar]);
+                        float level = barOff ? 0 : Math.Min(1, Lit.Pixel[s * Design.BarPixels + p] + rig.LiveLevel[bar]);
                         var c = on((p - 3.5f) * .3f, .14f);
                         dl.AddRectFilled(c - new Vector2(unit * .12f, 2), c + new Vector2(unit * .12f, 2), U32(Vector3.Lerp(new Vector3(.15f), rig.LiveColor[bar], level), 1));
                     }
@@ -209,11 +239,11 @@ namespace EnsembleLights {
                         dl.AddCircleFilled(c, r, U32(Vector3.Lerp(new Vector3(.12f), rig.LiveColor[id], level), 1), 16);
                         dl.AddCircle(c, r, off ? 0xFF3030D0u : 0xFF505050u, 16, off ? 2 : 1);
                         if (off) dl.AddLine(c - new Vector2(r, -r) * .7f, c + new Vector2(r, -r) * .7f, 0xFF3030D0u, 2);
-                        if (row == 0) dl.AddText(c + new Vector2(-4, r + 2), 0xFFB0B0B0u, Design.NoteNames[key]);
-                        if (Hotspot("head" + id, c, new Vector2(r, r), id, off)) hovered = NoteName(show.NoteBase + row * 12 + key) + " head" + (off ? " (off)" : "") + ". Click to switch it " + (off ? "on." : "off.");
+                        if (row == 0 && preferences.ShowNoteNames) dl.AddText(c + new Vector2(-4, r + 2), 0xFFB0B0B0u, Design.NoteNames[key]);
+                        if (Hotspot("head" + id, c, new Vector2(r, r), id, off)) hovered = (preferences.ShowNoteNames ? NoteName(show.NoteBase + row * 12 + key) + " head" : "Head " + (row * Design.Keys + key + 1)) + (off ? " (off)" : "") + ". Click to switch it " + (off ? "on." : "off.");
                     }
                 }
-                dl.AddText(at(-8.1f, StageRig.RowHeight[row] + rig.StickRise[row * Design.SticksPerRow] - .35f), 0xFF909090u, NoteName(show.NoteBase + row * 12));
+                if (preferences.ShowNoteNames) dl.AddText(at(-8.1f, StageRig.RowHeight[row] + rig.StickRise[row * Design.SticksPerRow] - .35f), 0xFF909090u, NoteName(show.NoteBase + row * 12));
             }
             for (int i = 0; i < Design.Spots; i++) {
                 int id = Design.SpotId(i);
@@ -229,6 +259,7 @@ namespace EnsembleLights {
             ImGui.Dummy(new Vector2(width, height));
             if (hovered != null) ImGui.SetTooltip(hovered);
 
+            if (ImGui.Checkbox("Show note names", ref preferences.ShowNoteNames)) Changed();
             // Group switches.
             GroupSwitch("Low row", Enumerable.Range(0, Design.Keys).Select(k => Design.HeadId(0, k)).ToArray()); ImGui.SameLine();
             GroupSwitch("Mid row", Enumerable.Range(0, Design.Keys).Select(k => Design.HeadId(1, k)).ToArray()); ImGui.SameLine();
@@ -261,9 +292,9 @@ namespace EnsembleLights {
                 if (Pick(Design.BarModeNames[i] + "##bars", current && !preferences.AutoBars, current && preferences.AutoBars, BarTips[i])) { preferences.AutoBars = false; preferences.BarMode = i; Changed(); }
             }
             ImGui.Separator();
-            Meter("Build (fan)", show.Fan, new Vector4(.95f, .6f, .2f, 1)); ImGui.SameLine();
-            Meter("Drive", show.Ensemble, new Vector4(.4f, .7f, 1, 1)); ImGui.SameLine();
-            Meter("Unison", Math.Max(show.Unison, show.UnisonFlash), new Vector4(1, .45f, .9f, 1));
+            Meter("Build (fan)", Lit.Fan, new Vector4(.95f, .6f, .2f, 1)); ImGui.SameLine();
+            Meter("Drive", Lit.Ensemble, new Vector4(.4f, .7f, 1, 1)); ImGui.SameLine();
+            Meter("Unison", Math.Max(Lit.Unison, Lit.UnisonFlash), new Vector4(1, .45f, .9f, 1));
             ImGui.TextUnformatted(show.Playing + " parts playing  |  tutti hits " + show.Hits + "  |  unison flashes " + show.UnisonFlashes + "  |  big flashes " + show.BigFlashes
                 + "  |  section " + (show.Section == 0 ? "quiet" : show.Section == 1 ? "building" : "peak"));
         }
@@ -348,10 +379,10 @@ namespace EnsembleLights {
                     ImGui.TableSetColumnIndex(0);
                     ImGui.TextUnformatted("T" + (part.Index + 1) + "  " + part.Name + "  (ch " + string.Join("/", part.Lanes.Select(l => l.Channel)) + ")");
                     ImGui.TableSetColumnIndex(1);
-                    float pulse = Activity(part);
+                    float pulse = preferences.CalmMode ? (active && songClock >= 0 ? .5f : 0) : Activity(part);
                     var dot = ImGui.GetCursorScreenPos() + new Vector2(7, ImGui.GetFrameHeight() / 2);
                     ImGui.GetWindowDrawList().AddCircleFilled(dot, 5, U32(Vector3.Lerp(new Vector3(.2f), new Vector3(1, .8f, .3f), pulse), 1), 12);
-                    if (show.UnisonParts.Contains(i) && show.Unison > .05f) ImGui.GetWindowDrawList().AddCircle(dot, 8, U32(new Vector3(1, .45f, .9f), show.Unison), 12, 2);
+                    if (!preferences.CalmMode && show.UnisonParts.Contains(i) && show.Unison > .05f) ImGui.GetWindowDrawList().AddCircle(dot, 8, U32(new Vector3(1, .45f, .9f), show.Unison), 12, 2);
                     ImGui.Dummy(new Vector2(14, ImGui.GetFrameHeight()));
                     for (int k = 0; k < 5; k++) {
                         ImGui.TableSetColumnIndex(2 + k);
