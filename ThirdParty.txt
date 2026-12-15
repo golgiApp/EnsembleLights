@@ -1,7 +1,6 @@
 Pictomancy 1.0.10, by sourpuh - AGPL-3.0-or-later (see LICENSE.md)
+RigRenderer.cs and StageView.cs are adapted from its drawing code.
 https://github.com/sourpuh/ffxiv_pictomancy
-
-KamiToolKit 1.1.2 - installed as a dependency of Pictomancy
 
 SharpDX 4.2.0 - MIT License
 Copyright (c) 2010-2016 Alexandre Mutel

@@ -66,7 +66,7 @@ namespace EnsembleLights {
 
         public Plugin(IDalamudPluginInterface api, ICommandManager commands, IPartyList party, IGameGui gui, IObjectTable objects, IClientState client, IGameConfig gameConfig, IFramework framework, IGameInteropProvider interop, ICondition condition) {
             this.condition=condition; this.gameConfig=gameConfig; this.framework=framework; listener=new PerformanceListener(interop);
-            this.objects=objects; this.client=client; this.gui=gui; view=new StageView(api); rig=new StageRig(view);
+            this.objects=objects; this.client=client; this.gui=gui; view=new StageView(); rig=new StageRig(view);
             this.api = api; this.commands = commands; this.party = party;
             settingsPath = Path.Combine(api.ConfigDirectory.FullName, "routing.json");
             try { preferences = JsonConvert.DeserializeObject<Preferences>(File.ReadAllText(settingsPath)) ?? new Preferences(); }

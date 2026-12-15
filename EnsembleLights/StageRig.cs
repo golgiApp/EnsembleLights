@@ -128,6 +128,8 @@ namespace EnsembleLights {
             // Brighter when the lens points toward the audience side of the stage.
             float facingAudience = .35f + .65f * Math.Max(0, Vector3.Dot(Vector3.Normalize(facing), Front));
             radius *= 2.2f + 2.5f * level;
+            // Float in front of the fixture, so its own body does not slice the glow in half.
+            center += toEye * Math.Min(.35f, Math.Min(radius, .5f * Vector3.Distance(center, view.Eye)));
             var rgb = Vector3.Lerp(color, Vector3.One, .35f);
             uint middle = Color(rgb, Math.Min(1, level * facingAudience * .8f * cue.Brightness)), edge = Color(rgb, 0);
             const int sides = 14;

@@ -14,6 +14,9 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
+## New in 0.5.12
+- Parts of the rig now cover each other correctly from every angle, not only from the audience.
+
 ## New in 0.5.11
 - Flashing lights warning before any lights are shown, and a calm mode.
 - **Show note names** under the rig map switches the note names on or off.
@@ -29,7 +32,7 @@ This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://githu
 - **Amount of lights:** small, medium or full, with options to hide the trusses and the lights that are off.
 
 ## New in 0.5.7 and 0.5.8: drawn in the world
-The rig now uses the game's depth information. Characters, walls and props in front of the rig hide it. Drawing uses [Pictomancy](https://github.com/sourpuh/ffxiv_pictomancy).
+The rig now uses the game's depth information. Characters, walls and props in front of the rig hide it. The drawing code is adapted from [Pictomancy](https://github.com/sourpuh/ffxiv_pictomancy).
 
 ## New in 0.5.5: audience mode
 When a band plays near you, the rig appears around the performers and follows the notes your game receives from them.

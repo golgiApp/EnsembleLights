@@ -1,56 +1,83 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Plugin;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using Pictomancy;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
+using SharpDX.Direct3D11;
+using Device = SharpDX.Direct3D11.Device;
+using GameDevice = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device;
 
 namespace EnsembleLights {
-    // Draws the rig in the game world. Pictomancy compares every pixel with the game's own depth buffer, so characters,
-    // walls and props that stand in front of the rig hide it. Everything is submitted as triangles because Pictomancy
-    // keeps the order of triangles, and the rig relies on back-to-front order for its own parts.
+    // Draws the rig in the game world, through RigRenderer. Characters, walls and props in front of the rig hide it.
     internal sealed class StageView : IStageView, IDisposable {
-        private const int MaxTriangles = 60000;
-        private readonly PctContext context;
-        private PctDrawList list;
+        private readonly RigRenderer renderer;
         private Vector3 origin, right, forward;
         private float scale, pixel;
-        private bool cut, drew;
+        private bool active, cut, masked;
         private readonly UiCutouts cutouts = new UiCutouts();
-        public readonly string Error;
+        private IntPtr depthTexture;
+        private ShaderResourceView depthView;
+        public string Error { get; private set; }
         public Vector3 Eye { get; private set; }
         public float Tolerance { get; set; }
 
-        public StageView(IDalamudPluginInterface api) {
-            try {
-                context = PctService.Initialize(api, new PctOptions {
-                    EnableVfxRenderer = false, MaxTriangleVertices = MaxTriangles * 3,
-                    MaxFans = 16, MaxStrokeSegments = 64, MaxClipZones = UiCutouts.Max, MaxSpheres = 16, MaxImages = 16, MaxSprites = 16
-                });
-            } catch (Exception e) { Error = "World drawing could not start: " + e.Message; }
+        public unsafe StageView() {
+            // The game owns the device, so this wrapper is never disposed.
+            try { renderer = new RigRenderer(new Device((IntPtr)GameDevice.Instance()->D3D11Forwarder)); }
+            catch (Exception e) { Error = "World drawing could not start: " + e.Message; }
         }
 
         private Vector3 World(Vector3 p) { return origin + right * p.X + forward * p.Z + Vector3.UnitY * (p.Y * scale); }
 
         // Always pair with End, also when nothing can be drawn this frame.
-        // The picture is always shown in the same frame as the scene it was drawn for, so it stays put while the camera
-        // moves. (The library's own "behind the UI" output is one frame late.) underUi keeps it off the game's UI.
+        // The picture is shown in the same frame as the scene it was drawn for, so it stays put while the camera moves.
+        // underUi keeps it off the game's UI.
         public void Begin(Vector3 center, float yaw, float size, bool underUi) {
             origin = center; scale = size; Tolerance = .05f;
             float sin = (float)Math.Sin(yaw), cos = (float)Math.Cos(yaw);
             forward = new Vector3(sin, 0, cos) * size; right = new Vector3(cos, 0, -sin) * size;
-            list = null; drew = false;
-            if (context == null || !ReadCamera()) return;
-            cut = underUi && UiCutouts.ResolutionScaled();
-            list = PctService.Draw(ImGui.GetBackgroundDrawList(), new PctDrawHints { DrawInCutscene = true, UIMask = underUi && !cut ? UIMask.Default : UIMask.None });
+            active = renderer != null && !UiCutouts.Faded() && ReadCamera();
+            if (!active) return;
+            renderer.Clear();
+            cut = underUi && UiCutouts.ResolutionScaled(); masked = underUi && !cut;
         }
-        public void End() {
-            var l = list; list = null;
-            if (l == null) return;
+        public unsafe void End() {
+            if (!active) return;
+            active = false;
+            if (!renderer.Any) return;
+            Texture2D backBuffer = null;
             try {
-                // The library keeps unused cut-outs for later frames, so add them only when there is something to cut.
-                if (cut && drew) { cutouts.Update(); foreach (var r in cutouts.Rects) l.AddClipZone(new Vector2(r.X, r.Y), new Vector2(r.Z, r.W)); }
-            } finally { l.Dispose(); }
+                var device = GameDevice.Instance();
+                var targets = RenderTargetManager.Instance();
+                var depth = targets == null ? null : targets->DepthStencil;
+                if (device == null || depth == null || depth->D3D11Texture2D == null || device->Width == 0 || device->Height == 0) return;
+                if ((IntPtr)depth->D3D11Texture2D != depthTexture) ReadDepthFrom((IntPtr)depth->D3D11Texture2D);
+                int width = (int)device->Width, height = (int)device->Height;
+                if (cut) { cutouts.Update(); foreach (var r in cutouts.Rects) renderer.Cut(r.X, r.Y, r.Z, r.W, width, height); }
+                if (masked && device->SwapChain != null && device->SwapChain->BackBuffer != null && device->SwapChain->BackBuffer->D3D11Texture2D != null) {
+                    var pointer = (IntPtr)device->SwapChain->BackBuffer->D3D11Texture2D;
+                    Marshal.AddRef(pointer); backBuffer = new Texture2D(pointer);
+                }
+                var used = new Vector2(depth->AllocatedWidth > 0 ? (float)depth->ActualWidth / depth->AllocatedWidth : 1, depth->AllocatedHeight > 0 ? (float)depth->ActualHeight / depth->AllocatedHeight : 1);
+                var matrix = Control.Instance()->ViewProjectionMatrix;
+                var picture = renderer.Render(width, height, *(Matrix4x4*)&matrix, depthView, used, backBuffer);
+                var at = ImGui.GetMainViewport().Pos;
+                ImGui.GetBackgroundDrawList().AddImage(new ImTextureID(picture), at, at + new Vector2(width, height));
+                Error = null;
+            } catch (Exception e) { Error = "World drawing failed: " + e.Message; }
+            finally { if (backBuffer != null) backBuffer.Dispose(); }
+        }
+        private void ReadDepthFrom(IntPtr pointer) {
+            if (depthView != null) depthView.Dispose();
+            depthView = null; depthTexture = IntPtr.Zero;
+            Marshal.AddRef(pointer);
+            using (var texture = new Texture2D(pointer)) {
+                var description = new ShaderResourceViewDescription { Format = SharpDX.DXGI.Format.R24_UNorm_X8_Typeless, Dimension = SharpDX.Direct3D.ShaderResourceViewDimension.Texture2D };
+                description.Texture2D.MipLevels = 1;
+                depthView = new ShaderResourceView(renderer.Device, texture, description);
+            }
+            depthTexture = pointer;
         }
 
         private unsafe bool ReadCamera() {
@@ -69,12 +96,12 @@ namespace EnsembleLights {
 
         public float PixelAt(Vector3 point) { return Vector3.Distance(point, Eye) * pixel; }
         public void Face(Vector3 a, Vector3 b, Vector3 c, uint colorA, uint colorB, uint colorC) {
-            if (list == null) return;
-            // The graphics card only draws triangles that run clockwise as seen by the camera.
-            if (Vector3.Dot(Vector3.Cross(b - a, c - a), Eye - a) > 0) { var p = b; b = c; c = p; uint t = colorB; colorB = colorC; colorC = t; }
-            drew = true;
-            list.AddTriangleFilled(World(a), World(b), World(c), colorA, colorB, colorC, new PctDxParams { OccludedAlpha = 0, OcclusionTolerance = Tolerance });
+            if (active) renderer.Triangle(World(a), World(b), World(c), colorA, colorB, colorC, Tolerance);
         }
-        public void Dispose() { End(); if (context != null) context.Dispose(); }
+        public void Dispose() {
+            active = false;
+            if (depthView != null) depthView.Dispose();
+            if (renderer != null) renderer.Dispose();
+        }
     }
 }

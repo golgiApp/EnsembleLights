@@ -23,6 +23,14 @@ namespace EnsembleLights {
             return targets->DepthStencil->ActualWidth != device->Width || targets->DepthStencil->ActualHeight != device->Height;
         }
 
+        // The screen is black, for example while a zone loads.
+        public static bool Faded() {
+            var manager = RaptureAtkUnitManager.Instance();
+            if (manager == null) return true;
+            var middle = manager->GetAddonByName("FadeMiddle"); var black = manager->GetAddonByName("FadeBlack");
+            return middle != null && middle->IsVisible || black != null && black->IsVisible;
+        }
+
         public void Update() {
             Rects.Clear(); nodes = 0;
             var device = Device.Instance();
