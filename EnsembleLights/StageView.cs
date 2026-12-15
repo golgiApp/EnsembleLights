@@ -58,6 +58,8 @@ namespace EnsembleLights {
         public float PixelAt(Vector3 point) { return Vector3.Distance(point, Eye) * pixel; }
         public void Face(Vector3 a, Vector3 b, Vector3 c, uint colorA, uint colorB, uint colorC) {
             if (list == null) return;
+            // The graphics card only draws triangles that run clockwise as seen by the camera.
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a), Eye - a) > 0) { var p = b; b = c; c = p; uint t = colorB; colorB = colorC; colorC = t; }
             list.AddTriangleFilled(World(a), World(b), World(c), colorA, colorB, colorC, new PctDxParams { OccludedAlpha = 0, OcclusionTolerance = Tolerance });
         }
         public void Dispose() { End(); if (context != null) context.Dispose(); }
