@@ -14,6 +14,10 @@ If you used a dev-plugin copy before (0.5.4 or earlier), remove it from `/xlsett
 ## Building
 This is a standard Dalamud plugin based on [goatcorp/SamplePlugin](https://github.com/goatcorp/SamplePlugin). It uses `Dalamud.NET.Sdk` 15.0.0 (API 15). Open `EnsembleLights.slnx` in Visual Studio, Rider or VS Code with the C# Dev Kit, or run `dotnet build -c Release` with the .NET 10 SDK and XIVLauncher installed. GitHub Actions builds every push. Pushing a tag such as `v0.5.5` publishes a release and updates `repo.json`.
 
+## New in 0.5.14
+- The window has the standard Dalamud title bar, so it can be minimised, pinned and closed like any other.
+- **Window opacity** makes the window background see-through. It is on the **Setup** page, or under **Your view** for viewers.
+
 ## New in 0.5.13
 - **Rig height** raises or lowers everything that hangs, by up to 10 m. The floor beams stay on the ground. Viewers have their own setting.
 - The window is rebuilt with its own look. Each page has one job: **Show** (run it), **Rig** (size, height, shape), **Lights** (switch fixtures), **Colours**, **Tracks** and **Setup**.

@@ -38,7 +38,7 @@ namespace EnsembleLights {
         private readonly HashSet<ulong> ids = new HashSet<ulong>();
         private readonly Preferences preferences;
         private readonly string settingsPath;
-        private bool open, dirty;
+        private bool dirty;
         private long savedAt;
         private string notice;
 
@@ -75,13 +75,14 @@ namespace EnsembleLights {
             shown = preferences.CurrentLook();
             connection = new Connection(() => api.InstalledPlugins.FirstOrDefault(p => p.InternalName == "ZuneBard" && p.IsLoaded));
             commands.AddHandler("/elights", new CommandInfo(Command) { HelpMessage = "Open ensemble lights. " + Help });
+            window = new MainWindow(this); windows.AddWindow(window);
             // The rig is part of the scene, not the HUD: keep drawing when the UI is hidden (Scroll Lock), in cutscenes and in gpose.
             api.UiBuilder.DisableUserUiHide = true; api.UiBuilder.DisableCutsceneUiHide = true; api.UiBuilder.DisableGposeUiHide = true;
             framework.Update += CalibrationUpdate;
             api.UiBuilder.Draw += Draw;
             api.UiBuilder.OpenMainUi += OpenMonitor;
         }
-        private void OpenMonitor() { open = true; userOpened = true; }
+        private void OpenMonitor() { Reveal(); userOpened = true; }
         private void Changed() { dirty = true; }
         private void Save() {
             try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); File.WriteAllText(settingsPath,JsonConvert.SerializeObject(preferences)); dirty = false; }
@@ -95,7 +96,7 @@ namespace EnsembleLights {
             throw new ArgumentException("Targets are notes, wash, bars, spots, flash or none.");
         }
         private void Command(string command, string args) {
-            open = true; userOpened = true;
+            Reveal(); userOpened = true;
             args = args.Trim().ToLowerInvariant();
             if (args.Length == 0) return;
             var words = args.Split(new[]{' '}, StringSplitOptions.RemoveEmptyEntries);
@@ -302,7 +303,7 @@ namespace EnsembleLights {
             CheckHost();
             if(!watching && !host){
                 // Another client runs the band's lights: draw nothing. /elights here still opens the window.
-                if(open && userOpened && !gui.GameUiHidden) Monitor();
+                if((!open || userOpened) && !gui.GameUiHidden) windows.Draw();
                 return;
             }
             // Watching: the lights follow the notes this game receives from a band nearby.
@@ -312,9 +313,9 @@ namespace EnsembleLights {
             if(!watching && !monitorShown && player!=null){ monitorShown=true; open=true; }
             if(watching && !preferences.Welcomed && player!=null){ preferences.Welcomed=true; Changed(); open=true; }
             // Nothing is drawn until the flashing lights warning has been answered.
-            if(!preferences.FlashWarningAnswered && !warned && player!=null){ warned=true; open=true; }
+            if(!preferences.FlashWarningAnswered && !warned && player!=null){ warned=true; Reveal(); }
             bool wanted = preferences.FlashWarningAnswered && (watching ? preferences.AudienceMode || testing : preferences.RigEnabled);
-            if(!wanted && !open)return;
+            if(!wanted && !open){ if(!gui.GameUiHidden) windows.Draw(); return; }
             hostSample = s;
             if(player==null || territory!=client.TerritoryType)placed=false;
             ids.Clear();
@@ -380,7 +381,7 @@ namespace EnsembleLights {
             cost=cost<=0?ms:cost*.95+ms*.05;
             if(!drawn)faces=0;
             // The monitor is UI: it still hides with the game UI.
-            if(open && !gui.GameUiHidden) Monitor();
+            if(!gui.GameUiHidden) windows.Draw();
         }
         private readonly PerformanceListener listener;
         private readonly Audience audience = new Audience();
@@ -391,7 +392,7 @@ namespace EnsembleLights {
             if (dirty) Save();
             api.UiBuilder.Draw -= Draw;
             api.UiBuilder.OpenMainUi -= OpenMonitor;
-            commands.RemoveHandler("/elights"); view.Dispose();
+            commands.RemoveHandler("/elights"); windows.RemoveAllWindows(); view.Dispose();
         }
     }
 }

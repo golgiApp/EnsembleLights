@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.5.13.0</Version>
+    <Version>0.5.14.0</Version>
     <!-- Manifest fields read by DalamudPackager: https://dalamud.dev/plugin-development/plugin-metadata -->
     <Name>Ensemble Lights</Name>
     <Author>Seventh Umbral Orchestra</Author>

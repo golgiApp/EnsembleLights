@@ -49,6 +49,8 @@ namespace EnsembleLights {
         public bool FlashWarningAnswered;
         // No flashes, slow changes, less brightness, slow movement.
         public bool CalmMode;
+        // Background opacity of the /elights window.
+        public float WindowOpacity = 1;
         // Note names on the rig map.
         public bool ShowNoteNames = true;
         // Audience mode: draw the show from the bard notes this game receives.

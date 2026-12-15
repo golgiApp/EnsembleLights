@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
 
 namespace EnsembleLights {
     // The /elights window, with its own frame and look. Audience members get one short page; the band's light host gets a page per job:
@@ -13,21 +14,27 @@ namespace EnsembleLights {
         private static readonly Vector4 Accent = new Vector4(.42f, .78f, .72f, 1), AccentHover = new Vector4(.52f, .85f, .79f, 1), AccentDim = new Vector4(.20f, .37f, .40f, 1);
         private static readonly Vector4 Ink = new Vector4(.06f, .12f, .15f, 1), Muted = new Vector4(.66f, .71f, .80f, 1), Heading = new Vector4(.62f, .88f, .83f, 1);
         private static readonly KeyValuePair<ImGuiCol, Vector4>[] Theme = {
-            Paint(ImGuiCol.WindowBg, .118f, .141f, .200f), Paint(ImGuiCol.ChildBg, .118f, .141f, .200f), Paint(ImGuiCol.PopupBg, .16f, .19f, .265f), Paint(ImGuiCol.Border, .23f, .27f, .37f),
+            Paint(ImGuiCol.WindowBg, .118f, .141f, .200f), Paint(ImGuiCol.ChildBg, 0, 0, 0, 0), Paint(ImGuiCol.PopupBg, .16f, .19f, .265f), Paint(ImGuiCol.Border, .23f, .27f, .37f),
             Paint(ImGuiCol.Text, .91f, .93f, .97f), Paint(ImGuiCol.Separator, .23f, .27f, .37f),
             Paint(ImGuiCol.FrameBg, .175f, .208f, .29f), Paint(ImGuiCol.FrameBgHovered, .21f, .25f, .345f), Paint(ImGuiCol.FrameBgActive, .24f, .285f, .39f),
             Paint(ImGuiCol.Button, .205f, .245f, .34f), Paint(ImGuiCol.ButtonHovered, .26f, .31f, .42f), Paint(ImGuiCol.ButtonActive, .31f, .37f, .49f),
             Paint(ImGuiCol.Header, .175f, .208f, .29f), Paint(ImGuiCol.HeaderHovered, .21f, .25f, .345f), Paint(ImGuiCol.HeaderActive, .24f, .285f, .39f),
             Paint(ImGuiCol.SliderGrab, .27f, .56f, .55f), Paint(ImGuiCol.SliderGrabActive, .34f, .66f, .64f), Paint(ImGuiCol.CheckMark, .48f, .85f, .78f),
-            Paint(ImGuiCol.ScrollbarBg, .118f, .141f, .200f), Paint(ImGuiCol.ScrollbarGrab, .25f, .30f, .41f), Paint(ImGuiCol.ScrollbarGrabHovered, .31f, .37f, .49f), Paint(ImGuiCol.ScrollbarGrabActive, .36f, .42f, .55f),
+            Paint(ImGuiCol.ScrollbarBg, 0, 0, 0, 0), Paint(ImGuiCol.ScrollbarGrab, .25f, .30f, .41f), Paint(ImGuiCol.ScrollbarGrabHovered, .31f, .37f, .49f), Paint(ImGuiCol.ScrollbarGrabActive, .36f, .42f, .55f),
             Paint(ImGuiCol.ResizeGrip, .20f, .24f, .33f), Paint(ImGuiCol.ResizeGripHovered, .34f, .62f, .60f), Paint(ImGuiCol.ResizeGripActive, .42f, .78f, .72f),
-            Paint(ImGuiCol.TableHeaderBg, .118f, .141f, .200f), Paint(ImGuiCol.TableRowBg, .118f, .141f, .200f), Paint(ImGuiCol.TableRowBgAlt, .140f, .167f, .235f),
+            Paint(ImGuiCol.TableHeaderBg, 0, 0, 0, 0), Paint(ImGuiCol.TableRowBg, 0, 0, 0, 0), Paint(ImGuiCol.TableRowBgAlt, .55f, .65f, .90f, .05f),
         };
-        private static KeyValuePair<ImGuiCol, Vector4> Paint(ImGuiCol what, float r, float g, float b) { return new KeyValuePair<ImGuiCol, Vector4>(what, new Vector4(r, g, b, 1)); }
+        private static readonly KeyValuePair<ImGuiCol, Vector4>[] TitleColours = {
+            Paint(ImGuiCol.TitleBg, .083f, .102f, .150f), Paint(ImGuiCol.TitleBgActive, .125f, .155f, .225f), Paint(ImGuiCol.TitleBgCollapsed, .083f, .102f, .150f),
+        };
+        private static KeyValuePair<ImGuiCol, Vector4> Paint(ImGuiCol what, float r, float g, float b, float a = 1) { return new KeyValuePair<ImGuiCol, Vector4>(what, new Vector4(r, g, b, a)); }
         // Everything is sized from the font, so it follows Dalamud's global scale.
         private static float S { get { return ImGui.GetFontSize() / 17f; } }
 
+        // Hand-drawn shapes have to follow the opacity in Dalamud's own window menu themselves.
+        private static uint Shade(uint c) { return (c & 0xFFFFFFu) | (uint)((c >> 24) * Math.Max(0, Math.Min(1, ImGui.GetStyle().Alpha))) << 24; }
         private static uint U32(Vector3 c, float a) {
+            a *= ImGui.GetStyle().Alpha;
             c = Vector3.Clamp(c, Vector3.Zero, Vector3.One);
             return (uint)(c.X * 255) | (uint)(c.Y * 255) << 8 | (uint)(c.Z * 255) << 16 | (uint)(Math.Max(0, Math.Min(1, a)) * 255) << 24;
         }
@@ -73,37 +80,54 @@ namespace EnsembleLights {
         }
         private static void Dot(bool on) {
             var p = ImGui.GetCursorScreenPos() + new Vector2(6 * S, ImGui.GetTextLineHeight() / 2 + ImGui.GetStyle().FramePadding.Y);
-            ImGui.GetWindowDrawList().AddCircleFilled(p, 5 * S, on ? 0xFF6BC46Bu : 0xFF6A6560u, 16);
+            ImGui.GetWindowDrawList().AddCircleFilled(p, 5 * S, on ? Shade(0xFF6BC46Bu) : Shade(0xFF6A6560u), 16);
             ImGui.Dummy(new Vector2(14 * S, ImGui.GetFrameHeight())); ImGui.SameLine();
         }
 
         private int page;
-        private const float HeaderHeight = 58, MenuWidth = 116;
-        private void Monitor() {
-            ImGui.SetNextWindowSize(new Vector2(740, 620) * S, ImGuiCond.FirstUseEver);
-            ImGui.SetNextWindowSizeConstraints(new Vector2(640, 360) * S, new Vector2(4000, 4000));
-            foreach (var c in Theme) ImGui.PushStyleColor(c.Key, c.Value);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 5) * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 8) * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(7, 3) * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 7 * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, 7 * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarRounding, 7 * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12 * S);
-            ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
-            try {
-                // A different id from the old window, so its saved size does not carry over.
-                bool visible = ImGui.Begin("Ensemble Lights###EnsembleLightsWindow", ref open, ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-                try { if (visible) Frame(); } finally { ImGui.End(); }
-            } finally { ImGui.PopStyleVar(9); ImGui.PopStyleColor(Theme.Length); }
+        private const float StripHeight = 46, MenuWidth = 116;
+        private readonly WindowSystem windows = new WindowSystem("EnsembleLights");
+        private readonly MainWindow window;
+        private bool open { get { return window.IsOpen; } set { window.IsOpen = value; } }
+        // Opens the window and unfolds it if it was minimised.
+        private void Reveal() { window.IsOpen = true; window.Unfold = true; }
+
+        // A standard Dalamud window: the title bar, minimise, pin, click-through and close all come from Dalamud.
+        private sealed class MainWindow : Window {
+            private readonly Plugin plugin;
+            internal bool Unfold;
+            internal MainWindow(Plugin plugin) : base("Ensemble Lights###EnsembleLightsWindow", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse) {
+                this.plugin = plugin;
+                Size = new Vector2(740, 620); SizeCondition = ImGuiCond.FirstUseEver;
+                SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(640, 360), MaximumSize = new Vector2(4000, 4000) };
+            }
+            public override void PreDraw() {
+                float opacity = Math.Max(.3f, Math.Min(1, plugin.preferences.WindowOpacity));
+                BgAlpha = opacity;
+                if (Unfold) { ImGui.SetNextWindowCollapsed(false, ImGuiCond.Always); Unfold = false; }
+                foreach (var c in Theme) ImGui.PushStyleColor(c.Key, c.Value);
+                foreach (var c in TitleColours) ImGui.PushStyleColor(c.Key, new Vector4(c.Value.X, c.Value.Y, c.Value.Z, opacity));
+                ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 8 * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
+            }
+            public override void PostDraw() { ImGui.PopStyleVar(2); ImGui.PopStyleColor(Theme.Length + TitleColours.Length); }
+            public override void Draw() {
+                // Set here, not before the window starts, so the title bar keeps its normal size.
+                ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 5) * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 8) * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(7, 3) * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 7 * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, 7 * S);
+                ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarRounding, 7 * S);
+                try { plugin.Frame(); } finally { ImGui.PopStyleVar(6); }
+            }
         }
 
         private void Frame() {
             bool warning = !preferences.FlashWarningAnswered && (watching || host);
-            TopBar(!warning);
+            float top = ImGui.GetCursorPosY() - ImGui.GetStyle().WindowPadding.Y;
+            if (!warning) { ModeStrip(top); top += StripHeight * S; }
             bool menu = !warning && !watching && host;
-            float top = HeaderHeight * S;
             if (menu) Menu(top);
             ImGui.SetCursorPos(new Vector2(menu ? MenuWidth * S : 1, top));
             ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 8) * S);
@@ -124,48 +148,24 @@ namespace EnsembleLights {
             } finally { ImGui.EndChild(); }
         }
 
-        // The header: light beams in the colours of the current look, the name, the audience/band switch and a close button.
-        private void TopBar(bool chooser) {
+        // Under the title bar: the audience/band switch, beside small light beams in the colours of the current look.
+        private void ModeStrip(float top) {
             var dl = ImGui.GetWindowDrawList();
-            var p = ImGui.GetWindowPos(); float w = ImGui.GetWindowSize().X, h = HeaderHeight * S;
-            dl.AddRectFilled(p, p + new Vector2(w, h), U32(new Vector3(.083f, .102f, .150f), 1), 12 * S, ImDrawFlags.RoundCornersTop);
+            var p = ImGui.GetWindowPos() + new Vector2(0, top); float w = ImGui.GetWindowSize().X, h = StripHeight * S, button = 112 * S;
             var look = cue.Look;
             if (look != null) {
-                // Between the name and the buttons.
-                dl.PushClipRect(p + new Vector2(165 * S, 0), p + new Vector2(Math.Max(166 * S, w - 290 * S), h), true);
                 var beams = new[] { look.Wash, look.Notes, look.Bars, look.Notes, look.Wash };
                 for (int i = 0; i < beams.Length; i++) {
-                    var lamp = p + new Vector2((205 + i * 46) * S, 1);
-                    float lean = (i - 2) * 9 * S;
-                    uint bright = U32(beams[i], .34f), faded = U32(beams[i], .02f);
-                    dl.AddQuadFilled(lamp + new Vector2(-3 * S, 0), lamp + new Vector2(3 * S, 0), lamp + new Vector2(lean + 19 * S, h - 1), lamp + new Vector2(lean - 19 * S, h - 1), U32(beams[i], .16f));
-                    dl.AddRectFilledMultiColor(lamp - new Vector2(5 * S, 0), lamp + new Vector2(5 * S, 3 * S), bright, bright, faded, faded);
+                    var lamp = p + new Vector2(w - (230 - i * 46) * S, 0);
+                    float lean = (i - 2) * 7 * S;
+                    dl.AddQuadFilled(lamp + new Vector2(-3 * S, 0), lamp + new Vector2(3 * S, 0), lamp + new Vector2(lean + 17 * S, h), lamp + new Vector2(lean - 17 * S, h), U32(beams[i], .16f));
                 }
-                dl.PopClipRect();
             }
             dl.AddLine(p + new Vector2(0, h), p + new Vector2(w, h), U32(new Vector3(.23f, .27f, .37f), 1), 1);
-            var title = "Ensemble Lights"; float size = ImGui.GetFontSize() * 1.25f;
-            dl.AddText(ImGui.GetFont(), size, p + new Vector2(18 * S, (h - size) / 2), 0xFFFAF4F0u, title);
-
-            float close = 28 * S, button = 112 * S, gap = 4 * S, y = (h - ImGui.GetFrameHeight()) / 2;
-            float left = w - close - 14 * S - (chooser ? 2 * button + gap + 12 * S : 0);
-            // Drag the window by the header.
-            ImGui.SetCursorPos(Vector2.Zero);
-            ImGui.InvisibleButton("drag", new Vector2(Math.Max(1, left - 6 * S), h), ImGuiButtonFlags.None);
-            if (ImGui.IsItemActive()) ImGui.SetWindowPos(p + ImGui.GetIO().MouseDelta);
-            if (chooser) {
-                ImGui.SetCursorPos(new Vector2(left, y));
-                if (Pick("Watching", watching, false, "I'm in the audience: see the lights for a band playing near me.", button) && !watching) SetMode("watch");
-                ImGui.SameLine(0, gap);
-                if (Pick("In the band", !watching, false, "I'm performing: run the light show for my own band.", button) && watching) SetMode("perform");
-            }
-            ImGui.SetCursorPos(new Vector2(w - close - 14 * S, (h - close) / 2));
-            if (ImGui.InvisibleButton("close", new Vector2(close, close), ImGuiButtonFlags.None)) open = false;
-            bool over = ImGui.IsItemHovered(); Tip("Close");
-            var c = p + new Vector2(w - close / 2 - 14 * S, h / 2); float r = 5 * S;
-            if (over) dl.AddCircleFilled(c, close / 2, U32(new Vector3(.26f, .31f, .42f), 1), 24);
-            uint line = over ? 0xFFFFFFFFu : 0xFFCCB8ACu;
-            dl.AddLine(c - new Vector2(r, r), c + new Vector2(r, r), line, 1.6f * S); dl.AddLine(c + new Vector2(-r, r), c + new Vector2(r, -r), line, 1.6f * S);
+            ImGui.SetCursorPos(new Vector2(10 * S, top + (h - ImGui.GetFrameHeight()) / 2));
+            if (Pick("Watching", watching, false, "I'm in the audience: see the lights for a band playing near me.", button) && !watching) SetMode("watch");
+            ImGui.SameLine(0, 4 * S);
+            if (Pick("In the band", !watching, false, "I'm performing: run the light show for my own band.", button) && watching) SetMode("perform");
         }
 
         private static readonly string[] MenuNames = { "Show", "Rig", "Lights", "Colours", "Tracks", "Setup" };
@@ -182,7 +182,7 @@ namespace EnsembleLights {
                     dl.AddRectFilled(at, at + size, U32(new Vector3(.19f, .255f, .33f), 1), 7 * S);
                     dl.AddRectFilled(at + new Vector2(0, 9 * S), at + new Vector2(3 * S, h - 9 * S), U32(new Vector3(Accent.X, Accent.Y, Accent.Z), 1), 2 * S);
                 } else if (over) dl.AddRectFilled(at, at + size, U32(new Vector3(.155f, .185f, .26f), 1), 7 * S);
-                dl.AddText(at + new Vector2(14 * S, (h - ImGui.GetFontSize()) / 2), page == i || over ? 0xFFFAF4F0u : 0xFFD0BDB0u, MenuNames[i]);
+                dl.AddText(at + new Vector2(14 * S, (h - ImGui.GetFontSize()) / 2), page == i || over ? Shade(0xFFFAF4F0u) : Shade(0xFFD0BDB0u), MenuNames[i]);
             }
         }
         private void OtherClientScreen() {
@@ -256,8 +256,13 @@ namespace EnsembleLights {
             var v = preferences.Watch;
             Slide("Brightness", ref v.Brightness, .2f, 2.5f, "%.2f", "How bright the beams are.");
             RigSize(ref v.Size, v);
+            OpacitySlider();
             if (listener.Error != null) ImGui.TextWrapped(listener.Error);
             if (view.Error != null) ImGui.TextWrapped(view.Error);
+        }
+        private void OpacitySlider() {
+            float percent = preferences.WindowOpacity * 100;
+            if (Slide("Window opacity", ref percent, 30, 100, "%.0f%%", "How solid the background of this window is. Text and buttons stay easy to read.")) preferences.WindowOpacity = Math.Max(.3f, Math.Min(1, percent / 100));
         }
         private void RigSize(ref float size, ViewOptions v) {
             Slide("Rig size", ref size, .3f, 2.5f, "%.2f", "Size of the whole rig. 1.00 is the normal size.");
@@ -351,11 +356,11 @@ namespace EnsembleLights {
             var dl = ImGui.GetWindowDrawList();
             var origin = ImGui.GetCursorScreenPos();
             float width = ImGui.GetContentRegionAvail().X, height = 290 * S;
-            dl.AddRectFilled(origin, origin + new Vector2(width, height), 0xFF261A15, 8 * S);
+            dl.AddRectFilled(origin, origin + new Vector2(width, height), Shade(0xFF261A15u), 8 * S);
             Func<float, float, Vector2> at = (x, y) => origin + new Vector2((x + 8.2f) / 16.4f * width, height - 26 - y / 9.2f * (height - 40));
             float unit = width / 16.4f;
             // Mother grid and hoist lines.
-            dl.AddLine(at(-7, StageRig.MotherHeight), at(7, StageRig.MotherHeight), 0xFF5A5A5A, 3);
+            dl.AddLine(at(-7, StageRig.MotherHeight), at(7, StageRig.MotherHeight), Shade(0xFF5A5A5Au), 3);
             string hovered = null;
             for (int row = Design.Rows - 1; row >= 0; row--) {
                 for (int s = 0; s < Design.SticksPerRow; s++) {
@@ -364,9 +369,9 @@ namespace EnsembleLights {
                     var along = new Vector2((float)Math.Cos(th), (float)Math.Sin(th));
                     var normal = new Vector2(-along.Y, along.X);
                     Func<float, float, Vector2> on = (u, v) => at(x + along.X * u + normal.X * v, y + along.Y * u + normal.Y * v);
-                    uint steel = row == 0 ? 0xFF9A9A9Au : row == 1 ? 0xFF7A7A7Au : 0xFF5E5E5Eu;
-                    dl.AddLine(on(-1.2f, 0), new Vector2(on(-1.2f, 0).X, at(0, StageRig.MotherHeight).Y), 0xFF3A3A3A, 1);
-                    dl.AddLine(on(1.2f, 0), new Vector2(on(1.2f, 0).X, at(0, StageRig.MotherHeight).Y), 0xFF3A3A3A, 1);
+                    uint steel = row == 0 ? Shade(0xFF9A9A9Au) : row == 1 ? Shade(0xFF7A7A7Au) : Shade(0xFF5E5E5Eu);
+                    dl.AddLine(on(-1.2f, 0), new Vector2(on(-1.2f, 0).X, at(0, StageRig.MotherHeight).Y), Shade(0xFF3A3A3Au), 1);
+                    dl.AddLine(on(1.2f, 0), new Vector2(on(1.2f, 0).X, at(0, StageRig.MotherHeight).Y), Shade(0xFF3A3A3Au), 1);
                     dl.AddLine(on(-StageRig.StickHalf, 0), on(StageRig.StickHalf, 0), steel, 4);
                     // Pixel bar on the stick face.
                     int bar = Design.BarId(g);
@@ -391,13 +396,13 @@ namespace EnsembleLights {
                         float r = Math.Max(5, unit * .3f), level = rig.LiveLevel[id];
                         if (level > .05f) dl.AddCircleFilled(c, r * (1.3f + level), U32(rig.LiveColor[id], level * .35f), 16);
                         dl.AddCircleFilled(c, r, U32(Vector3.Lerp(new Vector3(.12f), rig.LiveColor[id], level), 1), 16);
-                        dl.AddCircle(c, r, off ? 0xFF3030D0u : 0xFF505050u, 16, off ? 2 : 1);
-                        if (off) dl.AddLine(c - new Vector2(r, -r) * .7f, c + new Vector2(r, -r) * .7f, 0xFF3030D0u, 2);
-                        if (row == 0 && preferences.ShowNoteNames) dl.AddText(c + new Vector2(-4, r + 2), 0xFFB0B0B0u, Design.NoteNames[key]);
+                        dl.AddCircle(c, r, off ? Shade(0xFF3030D0u) : Shade(0xFF505050u), 16, off ? 2 : 1);
+                        if (off) dl.AddLine(c - new Vector2(r, -r) * .7f, c + new Vector2(r, -r) * .7f, Shade(0xFF3030D0u), 2);
+                        if (row == 0 && preferences.ShowNoteNames) dl.AddText(c + new Vector2(-4, r + 2), Shade(0xFFB0B0B0u), Design.NoteNames[key]);
                         if (Hotspot("head" + id, c, new Vector2(r, r), id, off)) hovered = (preferences.ShowNoteNames ? NoteName(show.NoteBase + row * 12 + key) + " head" : "Head " + (row * Design.Keys + key + 1)) + (off ? " (off)" : "") + ". Click to switch it " + (off ? "on." : "off.");
                     }
                 }
-                if (preferences.ShowNoteNames) dl.AddText(at(-8.1f, StageRig.RowHeight[row] + rig.StickRise[row * Design.SticksPerRow] - .35f), 0xFF909090u, NoteName(show.NoteBase + row * 12));
+                if (preferences.ShowNoteNames) dl.AddText(at(-8.1f, StageRig.RowHeight[row] + rig.StickRise[row * Design.SticksPerRow] - .35f), Shade(0xFF909090u), NoteName(show.NoteBase + row * 12));
             }
             for (int i = 0; i < Design.Spots; i++) {
                 int id = Design.SpotId(i);
@@ -406,7 +411,7 @@ namespace EnsembleLights {
                 float level = rig.LiveLevel[id];
                 if (level > .05f) dl.AddLine(c, c + new Vector2((StageRig.SpotX[i] < 0 ? -1 : 1) * 18 * (.4f + rig.MotionFan), -40), U32(rig.LiveColor[id], level * .8f), 4);
                 dl.AddTriangleFilled(c + new Vector2(-7, 6), c + new Vector2(7, 6), c + new Vector2(0, -8), U32(Vector3.Lerp(new Vector3(.2f), rig.LiveColor[id], level), 1));
-                if (off) dl.AddLine(c + new Vector2(-7, 6), c + new Vector2(7, -8), 0xFF3030D0u, 2);
+                if (off) dl.AddLine(c + new Vector2(-7, 6), c + new Vector2(7, -8), Shade(0xFF3030D0u), 2);
                 if (Hotspot("spot" + i, c, new Vector2(8, 8), id, off)) hovered = "Floor beam " + (i + 1) + (off ? " (off)" : "") + ". Click to switch it " + (off ? "on." : "off.");
             }
             ImGui.SetCursorScreenPos(origin);
@@ -456,9 +461,9 @@ namespace EnsembleLights {
                     preferences.AutoLook = false; preferences.LookIndex = i; preferences.Palette = null; preferences.ByNote = look.ByNote; Changed();
                 }
                 bool hover = ImGui.IsItemHovered();
-                dl.AddRectFilled(p, p + size, hover ? 0xFF58402Fu : 0xFF4A352Cu, 5 * S);
+                dl.AddRectFilled(p, p + size, hover ? Shade(0xFF58402Fu) : Shade(0xFF4A352Cu), 5 * S);
                 if (current) dl.AddRect(p, p + size, U32(new Vector3(Heading.X, Heading.Y, Heading.Z), 1), 5 * S, ImDrawFlags.None, 2 * S);
-                dl.AddText(p + new Vector2(9, 6) * S, 0xFFEDE8E6u, look.Name);
+                dl.AddText(p + new Vector2(9, 6) * S, Shade(0xFFEDE8E6u), look.Name);
                 var chips = new[] { look.Notes, look.Wash, look.Bars, look.Spots, look.Flash };
                 float chip = (width - 18 * S) / chips.Length;
                 for (int c = 0; c < chips.Length; c++) {
@@ -566,6 +571,8 @@ namespace EnsembleLights {
         // ---- Setup: things you set once ----
         private void SetupPage() {
             HostChooser();
+            Section("This window");
+            OpacitySlider();
             Section("Commands");
             Note("/elights opens this window. You can add: place, turn, test, auto, show, hide, size <0.3-2.5>, or map <channel> <notes|wash|bars|spots|flash|none>.");
             ImGui.Spacing();
