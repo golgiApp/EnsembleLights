@@ -309,8 +309,8 @@ namespace EnsembleLights {
             // Watching: the lights follow the notes this game receives from a band nearby.
             bool listening = watching && preferences.AudienceMode
                 && audience.Update(listener, objects, Environment.TickCount64, preferences.AudienceOffsetMs, player==null ? 0u : player.EntityId);
-            // The band's light host opens the controls by itself; an audience member sees the window once, the first time.
-            if(!watching && !monitorShown && player!=null){ monitorShown=true; open=true; }
+            // The window opens by itself only if asked to; an audience member also sees it once, the first time.
+            if(!monitorShown && player!=null){ monitorShown=true; if(preferences.ShowOnStartup) open=true; }
             if(watching && !preferences.Welcomed && player!=null){ preferences.Welcomed=true; Changed(); open=true; }
             // Nothing is drawn until the flashing lights warning has been answered.
             if(!preferences.FlashWarningAnswered && !warned && player!=null){ warned=true; Reveal(); }

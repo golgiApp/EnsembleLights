@@ -277,6 +277,8 @@ namespace EnsembleLights {
         private void OpacitySlider() {
             float percent = preferences.WindowOpacity * 100;
             if (Slide("Window opacity", ref percent, 30, 100, "%.0f%%", "How solid the background of this window is. Text and buttons stay easy to read.")) preferences.WindowOpacity = Math.Max(.3f, Math.Min(1, percent / 100));
+            if (ImGui.Checkbox("Display on startup", ref preferences.ShowOnStartup)) Changed();
+            Tip("Opens this window by itself when you log in. /elights opens it any time.");
         }
         private void RigSize(ref float size, ViewOptions v) {
             Slide("Rig size", ref size, .3f, 2.5f, "%.2f", "Size of the whole rig. 1.00 is the normal size.");

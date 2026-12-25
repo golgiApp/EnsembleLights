@@ -51,6 +51,8 @@ namespace EnsembleLights {
         public bool CalmMode;
         // Sections folded away on the Visuals page.
         public HashSet<string> Folded = new HashSet<string>();
+        // Open the window by itself after logging in. /elights opens it either way.
+        public bool ShowOnStartup;
         // Background opacity of the /elights window.
         public float WindowOpacity = 1;
         // Note names on the rig map.
